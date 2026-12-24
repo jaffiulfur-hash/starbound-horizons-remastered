@@ -1,0 +1,5 @@
+# The interface is laid out for these exact font versions (Debian's Quicksand is a variable font with
+# different metrics), and they are small: the game keeps its own copies.
+starbound-horizons-remastered: duplicate-font-file *
+# The only problem reported is the missing homepage URL: the project has no public homepage yet.
+starbound-horizons-remastered: appstream-metadata-validation-failed *

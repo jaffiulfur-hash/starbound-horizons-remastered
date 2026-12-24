@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "starbound-horizons-remastered"
+version = "1.10.0"
+description = "Starbound Horizons Remastered: the 3D edition of Starbound Horizons (Pygame + ModernGL)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["pygame>=2.5", "moderngl>=5.8", "numpy>=2.0"]
+
+[project.optional-dependencies]
+voices = ["piper-tts>=1.9"]  # voiced story dialogue (without it, transmissions are subtitled)
+dev = ["pytest>=7"]
+
+[project.scripts]
+starbound-horizons-remastered = "starbound_remastered.main:main"
+starbound-server = "starbound_server.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["starbound_remastered*", "starbound_server*"]
+
+[tool.setuptools.package-data]
+starbound_remastered = ["assets/fonts/*", "assets/icon.png", "assets/sky/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["campaign: run the story campaign in this test's worlds", "hails: let contacts hail the player in flight in this test's worlds"]

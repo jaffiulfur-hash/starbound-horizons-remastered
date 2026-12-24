@@ -1,0 +1,156 @@
+{
+  "ok": true,
+  "checks": {
+    "title_visible": {
+      "ok": true,
+      "detail": {
+        "distinct_colours": 318,
+        "bright_share": 0.1027,
+        "file": ".smoke/01-title.png",
+        "window": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "flight_scene": {
+      "ok": true,
+      "detail": "Flight3DScene"
+    },
+    "flight_visible": {
+      "ok": true,
+      "detail": {
+        "distinct_colours": 148,
+        "bright_share": 0.0353,
+        "file": ".smoke/02-flight-overhead.png",
+        "window": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "chase_visible": {
+      "ok": true,
+      "detail": {
+        "distinct_colours": 116,
+        "bright_share": 0.0318,
+        "file": ".smoke/03-flight-chase.png",
+        "window": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "resize_applied": {
+      "ok": true,
+      "detail": {
+        "distinct_colours": 96,
+        "bright_share": 0.0087,
+        "file": ".smoke/04-after-resize.png",
+        "window": [
+          960,
+          618
+        ]
+      }
+    },
+    "resize_visible": {
+      "ok": true,
+      "detail": {
+        "distinct_colours": 96,
+        "bright_share": 0.0087,
+        "file": ".smoke/04-after-resize.png",
+        "window": [
+          960,
+          618
+        ]
+      }
+    },
+    "paused": {
+      "ok": true,
+      "detail": "RemasteredPauseScene"
+    },
+    "pause_frozen": {
+      "ok": true,
+      "detail": "[0, 0]"
+    },
+    "pause_visible": {
+      "ok": true,
+      "detail": {
+        "distinct_colours": 69,
+        "bright_share": 0.0102,
+        "file": ".smoke/05-paused.png",
+        "window": [
+          960,
+          618
+        ]
+      }
+    },
+    "resumed": {
+      "ok": true,
+      "detail": "Flight3DScene"
+    },
+    "final_visible": {
+      "ok": true,
+      "detail": {
+        "distinct_colours": 132,
+        "bright_share": 0.0326,
+        "file": ".smoke/06-resumed.png",
+        "window": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "descent_visible": {
+      "ok": true,
+      "detail": {
+        "distinct_colours": 272,
+        "bright_share": 0.1892,
+        "file": ".smoke/07-descent.png",
+        "window": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "surface_scene": {
+      "ok": true,
+      "detail": "Surface3DScene"
+    },
+    "surface_walk": {
+      "ok": true,
+      "detail": "46.7"
+    },
+    "surface_visible": {
+      "ok": true,
+      "detail": {
+        "distinct_colours": 200,
+        "bright_share": 0.9772,
+        "file": ".smoke/08-surface.png",
+        "window": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "takeoff": {
+      "ok": true,
+      "detail": "Flight3DScene"
+    },
+    "shutdown": {
+      "ok": true,
+      "detail": ""
+    }
+  },
+  "size": [
+    1920,
+    1080
+  ],
+  "renderer": {
+    "GL_VENDOR": "Intel",
+    "GL_RENDERER": "Mesa Intel(R) Graphics (RPL-S)",
+    "GL_VERSION": "4.6 (Core Profile) Mesa 25.0.7-2+deb13u1"
+  },
+  "shutdown_clean": true,
+  "failures": []
+}

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Starbound Horizons Remastered
+GenericName=Space Exploration Game
+Comment=Explore a procedural galaxy in 3D and follow the Meridian Signal
+Exec=/usr/games/starbound-horizons-remastered
+Icon=starbound-horizons-remastered
+Terminal=false
+PrefersNonDefaultGPU=true
+Categories=Game;Simulation;
+Keywords=space;exploration;sandbox;trading;mining;sci-fi;

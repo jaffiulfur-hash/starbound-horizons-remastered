@@ -1,0 +1,290 @@
+starbound-horizons-remastered (1.10.0) unstable; urgency=medium
+
+  * The Cinematic visual style is upgraded and is the default for new
+    players: vivid painted skies (the real sky brought out in the Solar
+    System), a film grade with grain and vignette, anamorphic streaks and
+    star glare, light shafts, depth of field and motion blur in cutscenes
+    and on the title screen, and an optional letterbox in flight. Each
+    effect has its own switch; the Astronomical style is unchanged.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Thu, 24 Dec 2026 23:59:00 +0000
+
+starbound-horizons-remastered (1.9.1) unstable; urgency=medium
+
+  * Mining rigs run on their own schedule: they cut nonstop, the Vanecroft
+    hauler sells their ore to the field's depot every game hour and pays
+    the pilot, and the company's tug moves a rig to a fresh rock when one
+    is spent. The depot's Rigs tab switches auto-sell / hold for pickup.
+  * With a rig in the hold the HUD marks the nearest rock that can take it
+    and the mining-site key (3) flies there; rigs anchor from 2 km.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Thu, 24 Dec 2026 23:30:00 +0000
+
+starbound-horizons-remastered (1.9.0) unstable; urgency=medium
+
+  * Mining sites marked in amber in the flight view; new mining-site key
+    (3) sets the course to the nearest asteroid field or Vanecroft depot.
+    A six-axis warp to a field drops out within docking reach of its depot;
+    a galaxy warp to a station ends docked.
+  * The easier rules: warp turns the ship itself, no hostile gates on any
+    drive, cruise engages inside a system, jumps at any speed, planetfall's
+    drive keys work from low over the world, Sol warp in an atmosphere.
+  * Save anywhere (a drive in mid-trip is saved as arrived).
+  * Half the fuel and power for every drive; longer docking reach.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Thu, 24 Dec 2026 23:00:00 +0000
+
+starbound-horizons-remastered (1.8.2) unstable; urgency=medium
+
+  * No gravity-well blocker on the drives: the jump drive (K) jumps from
+    inside a star system; in six-axis space the interstellar drive and
+    the jump home work in any gravity well.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Thu, 24 Dec 2026 21:00:00 +0000
+
+starbound-horizons-remastered (1.8.1) unstable; urgency=medium
+
+  * Fix: accepting a side-quest hail closed the game (the hail screen
+    closed twice, taking the flight screen with it). Scene changes from
+    input now apply before the next update.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Thu, 24 Dec 2026 20:00:00 +0000
+
+starbound-horizons-remastered (1.8.0) unstable; urgency=medium
+
+  * The miner update: Vanecroft Mining Company depots on every belt (ore
+    premium, mining gear, services, ore contracts), dockable in six-axis
+    space (2 / Return).
+  * Mining rigs: buy, anchor to field rocks, collect ore cut over time
+    less a 10% royalty; up to 5; saved.
+  * Belts, fields and depots drawn and selectable on the galaxy and Sol
+    maps; B picks the next mining site.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Thu, 24 Dec 2026 18:00:00 +0000
+
+starbound-horizons-remastered (1.7.1) unstable; urgency=medium
+
+  * Story jump (B): one jump, any distance, straight to the current story
+    objective (or the first side quest's), for 5 fuel; works inside a
+    system's gravity well. Arrives beside a station, in orbit above a
+    world to land on, or just off a point of interest.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Thu, 24 Dec 2026 12:00:00 +0000
+
+starbound-horizons-remastered (1.7.0) unstable; urgency=medium
+
+  * Asteroid belts in six-axis space: Sol's main belt at its real numbers
+    (with the Kirkwood gaps) and epsilon Eridani's inner belt and outer
+    ring; the HUD counts the bodies around the ship.
+  * Ceres, Vesta, Pallas and Hygiea as bodies to warp to and land on.
+  * Asteroid fields on the main belt's family orbits and in epsilon
+    Eridani's belts: 260 rocks each to fly among; collisions bounce and
+    damage the ship.
+  * Mining in six-axis flight: a new rebindable key (1, Right Ctrl); ore
+    goes to the hold and mined-out rocks stay gone in the save.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Wed, 23 Dec 2026 23:59:00 +0000
+
+starbound-horizons-remastered (1.6.2) unstable; urgency=medium
+
+  * Fix: galaxy flight no longer looks frozen above about 1.5 km/s. The
+    space dust faded out completely by then, so nothing moved on screen
+    while the speed kept rising. It now stays at every speed, with streaks
+    of one frame's travel that join up instead of strobing, dimmed at speed.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Wed, 23 Dec 2026 23:45:00 +0000
+
+starbound-horizons-remastered (1.6.1) unstable; urgency=medium
+
+  * Fix: leaving a station at full thrust no longer looks like the ship
+    locking up near 1-2 km/s. The station's frame of reference ended 5 km
+    out and the speed jumped to the planet's frame. A station's frame now
+    reaches 1000 km; the ship keeps the frame it moves with, and a change
+    of frame fades in over 3 s.
+  * Fix: a rescue tow (or the switch to multiplayer) during planetfall ends
+    the descent without overwriting the Solar System's saved state.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Wed, 23 Dec 2026 23:30:00 +0000
+
+starbound-horizons-remastered (1.6.0) unstable; urgency=medium
+
+  * Planetfall: below 300 km over a planet or moon with ground the ship
+    flies on in six axes around the world seen from space; land anywhere
+    and walk the whole sphere. Climb above 360 km to return to the plane.
+    Multiplayer keeps the classic landing zones.
+  * Autoland (N) from orbit to the ground; unavailable above about 1.08 g.
+    An autopilot Land order hands over to it.
+  * Deposits, structures, vents, lava and seas over the whole world; suit
+    integrity, a structure scanner and surveys on foot.
+  * The world's air drawn from inside: sky, sunlight through it and haze.
+  * Fix: a landed ship no longer slides on a fast-turning world at long
+    frames; walking no longer rebuilds the ground twice a frame.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Wed, 23 Dec 2026 22:00:00 +0000
+
+starbound-horizons-remastered (1.5.2) unstable; urgency=medium
+
+  * Flight assist keeps your orbit near planets and moons (FA ORBIT on the
+    HUD) instead of stopping the ship dead and bleeding its orbital speed;
+    below 50 m/s round the body it still holds the ship still. Stations are
+    unchanged.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Wed, 23 Dec 2026 16:00:00 +0000
+
+starbound-horizons-remastered (1.5.1) unstable; urgency=medium
+
+  * New Flight and loading no longer open with full-screen warp streaks;
+    space dust fades out at high relative speeds.
+  * Cutscenes no longer freeze the scene's effects or leave a warp effect
+    stuck on screen.
+  * Story, mission and route markers no longer jump about in flight; edge
+    arrows turn smoothly; selections match what is drawn.
+  * Planets turn in real day lengths on the game clock; moons are tidally
+    locked.
+  * The warp key to a route target drops out beside it, not inside it.
+  * Cruise drop-out and the chase camera behave at real-scale speeds; the
+    camera is no longer thrown off after a rescue tow.
+  * NVIDIA PRIME laptops use the NVIDIA GPU however the game is started
+    (SBH_GPU=integrated for the other one).
+  * Solar System: closed-loop life support (a tank lasts about 12.5 hours);
+    arrival in orbit about the Earth; time warp slows before a path into a
+    planet; no saving in interstellar transit; no time warp while the warp
+    drive aligns; footprints and landings kept between visits; the lamp key
+    no longer cycles the target on foot.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Wed, 23 Dec 2026 15:00:00 +0000
+
+starbound-horizons-remastered (1.5.0) unstable; urgency=medium
+
+  * The Lunar Frontier Update: the whole game at real scale, with
+    high-precision positions, a floating origin and an infinite
+    reversed-Z projection.
+  * The real sky: 8,920 naked-eye stars from the HYG database (CC BY-SA
+    4.0), a Milky Way integrated from a galaxy model, eye adaptation;
+    Astronomical Realism and Cinematic sky styles.
+  * The Solar System (Lunar Frontier on the title menu): the Sun, planets
+    and the Moon at real size and distance, six-degree-of-freedom flight
+    with orbital mechanics, a landable Moon with terrain, regolith and
+    craters, a spacesuit EVA with oxygen, power and samples.
+  * Deep space: black holes with gravitational lensing and accretion
+    disks, nebulae and galaxies through the ship's telescope.
+  * Realistic space audio: no sound through vacuum, only through the hull
+    and the suit; radio squelch, life support, breathing; a sixth music
+    track for the lunar approach.
+  * Graphics settings: per-feature detail levels, presets with Custom,
+    adaptation speed and compact HDR buffers.
+  * Saves: format 2; older saves are upgraded and the original is kept.
+  * Performance: over 130 fps at 1080p High on an RTX 4060 laptop on
+    every benchmark route.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Wed, 23 Dec 2026 12:00:00 +0000
+
+starbound-horizons-remastered (1.4.1) unstable; urgency=medium
+
+  * Faster at high resolutions: the interface layer is cleared and
+    uploaded only where it holds something, straight from memory.
+  * Fullscreen resolution setting: draw below the screen's resolution and
+    stretch to fit, with contrast-adaptive sharpening (high-DPI panels).
+  * Post effects at the 3D resolution; lens flare at a quarter of it.
+  * Less CPU work per frame (space dust, flare schedule).
+  * The menu entry asks for the discrete GPU (PrefersNonDefaultGPU).
+  * Diagnostics (F3) show GPU time per frame and the game and screen sizes.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Tue, 22 Dec 2026 12:00:00 +0000
+
+starbound-horizons-remastered (1.4.0) unstable; urgency=medium
+
+  * Newtonian flight: thrust, mass (hull, fuel, cargo), angular momentum,
+    no speed cap, gravity from stars, planets and moons. Flight assist (Z)
+    holds heading, kills drift and keeps station relative to the nearest
+    station or world; the autopilot flips and burns to stop.
+  * Real units on the HUD (m/s, km/s, fractions of c, g).
+  * Cruise drive (C) in open space up to 0.92 c, with relativistic
+    aberration and Doppler-shifted starlight; mass lock near systems.
+  * Stars with the Sun's detail by class: granulation, sunspots, faculae,
+    limb darkening, chromosphere, prominences, flares and the corona.
+  * Solar wind, flare particles, photons and neutrinos; the particle
+    scanner (N) colour-codes them and reads their fluxes.
+  * On foot: real walking and running speeds, gait by Froude number,
+    traction from friction and gravity, the lunar lope, slopes, stamina.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Mon, 21 Dec 2026 23:50:00 +0000
+
+starbound-horizons-remastered (1.3.1) unstable; urgency=medium
+
+  * HD texture pack: 8K hull plating and asteroid rock (from 4K); ground
+    materials at 4K (from 8K), so the pack stays about 2.3 GB.
+  * New hull plating for derelict wrecks, alien civilisations' patrols,
+    the Ninefold Bastion and ships touched by the Quiet; silenced wrecks
+    drift around the dead zone in chapters 27-40.
+  * Landing pads: a new deck texture (tread plate, grating, tie-downs) and
+    markings centred on the pad (touchdown ring, target, hazard edges,
+    engine scorch), with or without the pack.
+  * Reworked looks: hulls (less blotchy grime, chipped edges, shaded
+    pipes), stone, rock, sand, snow, crust, crystal, basalt and ice ground,
+    desert dunes, volcanic vents and calderas, ray craters.
+  * Planet detail moves to its own texture array; older packs still load.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Mon, 21 Dec 2026 20:00:00 +0000
+
+starbound-horizons-remastered (1.3.0) unstable; urgency=medium
+
+  * Story: chapters 11-40 of The Meridian Signal, in three new parts
+    (The Deep Lanes, The Quiet, Horizon's Song), with four new voiced
+    characters and 140 new voiced lines.
+  * Side quests: eight procedurally generated kinds, offered by station
+    contacts (new Side Quests tab) and by hails in flight (H answers),
+    each with a procedural cinematic when received.
+  * Journal: new Side Quests and Story pages.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Mon, 21 Dec 2026 18:00:00 +0000
+
+starbound-horizons-remastered (1.2.1) unstable; urgency=medium
+
+  * Fix texture flickering: texture-pack and terrain lookups take explicit
+    gradients, so the GPU no longer picks random mip levels at hull, tile
+    and slope borders.
+  * Fix z-fighting at range: reversed-Z with a 32-bit float depth buffer
+    (falls back to 24-bit depth without GL_ARB_clip_control).
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Mon, 21 Dec 2026 12:00:00 +0000
+
+starbound-horizons-remastered (1.2.0) unstable; urgency=medium
+
+  * hd-textures: six 4K globe-scale layers for planets seen from space
+    (airless, desert, living, volcanic and frozen worlds, and gas giants),
+    so worlds show the pack's detail from orbit, not only when landing.
+  * The game Breaks older texture packs, which lack these layers.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Sun, 20 Dec 2026 15:00:00 +0000
+
+starbound-horizons-remastered (1.1.0) unstable; urgency=medium
+
+  * New package starbound-horizons-remastered-hd-textures: a high-resolution
+    texture pack generated by the game's own procedural generators (8K
+    ground materials, 4K hull plating for ships and stations, 4K asteroid
+    rock and 4K planet surface detail for close orbit and the landing
+    descent), block-compressed and streamed in the background.
+  * Settings > Graphics: "HD textures" switches the pack on and off.
+  * Raider, gunship and patrol hulls, stations and derelicts show plating
+    when the pack is installed.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Sun, 20 Dec 2026 11:00:00 +0000
+
+starbound-horizons-remastered (1.0.1) unstable; urgency=medium
+
+  * Fix a crash at the end of the opening cutscene of chapter 1, when the
+    narration outlasts the shots and the closing chapter card holds.
+  * New icon: a lit, ringed planet with proper day and night shading, and
+    the ship's exhaust flowing from its tail.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Sun, 20 Dec 2026 09:40:00 +0000
+
+starbound-horizons-remastered (1.0.0) unstable; urgency=medium
+
+  * First Debian package.
+  * The Meridian Signal: a ten-chapter story campaign with cutscenes and
+    voiced comms transmissions (voices in the -voices package).
+  * Procedural music and sound, composed in Python.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Sun, 20 Dec 2026 09:30:00 +0000

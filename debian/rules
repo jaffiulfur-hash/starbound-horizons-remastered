@@ -1,0 +1,74 @@
+#!/usr/bin/make -f
+# Starbound Horizons Remastered. The game is pure Python on Debian's pygame, moderngl and numpy (arch all).
+# The -voices package carries Piper (not in Debian: a copy of its wheel, which includes espeak-ng
+# statically linked) and the voice model, fetched into packaging/vendor by packaging/build-deb.sh.
+
+export PYBUILD_NAME=starbound-horizons-remastered
+export PYBUILD_DESTDIR=debian/starbound-horizons-remastered
+
+GAME := debian/starbound-horizons-remastered
+VOICES := debian/starbound-horizons-remastered-voices
+TEXTURES := debian/starbound-horizons-remastered-hd-textures
+VENDOR := packaging/vendor
+PIPER_WHEEL := $(wildcard $(VENDOR)/piper_tts-*.whl)
+# The texture pack is generated on a GPU by packaging/build-deb.sh (gfx/packgen.py); the build profile
+# pkg.starbound-horizons-remastered.notextures leaves its package out.
+ifeq (,$(filter pkg.starbound-horizons-remastered.notextures,$(DEB_BUILD_PROFILES)))
+WITH_TEXTURES := 1
+endif
+
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+# The test suite needs pygame, moderngl and a GL-free SDL at build time: it is run from the source tree
+# instead (see packaging/README.md).
+override_dh_auto_test:
+
+override_dh_auto_install:
+	dh_auto_install
+	# Games live in /usr/games; the server gets a name that says whose server it is.
+	mkdir -p $(GAME)/usr/games
+	mv $(GAME)/usr/bin/starbound-horizons-remastered $(GAME)/usr/games/
+	mv $(GAME)/usr/bin/starbound-server $(GAME)/usr/games/starbound-horizons-server
+	rmdir $(GAME)/usr/bin
+	install -D -m 644 starbound_remastered/assets/icon.png \
+		$(GAME)/usr/share/icons/hicolor/512x512/apps/starbound-horizons-remastered.png
+	install -D -m 644 packaging/icon-256.png \
+		$(GAME)/usr/share/icons/hicolor/256x256/apps/starbound-horizons-remastered.png
+	# Voices: Piper's Python package (without its training code) and the model.
+	test -n "$(PIPER_WHEEL)" || { echo "no Piper wheel in $(VENDOR): run packaging/build-deb.sh"; exit 1; }
+	mkdir -p $(VOICES)/usr/lib/starbound-horizons-remastered/voices
+	python3 -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" \
+		$(PIPER_WHEEL) $(VOICES)/usr/lib/starbound-horizons-remastered/voices
+	cd $(VOICES)/usr/lib/starbound-horizons-remastered/voices && \
+		rm -rf piper_tts/train piper_tts/__pycache__ piper_tts-*.dist-info/RECORD && \
+		find . -name '*.c' -o -name '*.pyi' | xargs -r rm -f
+	chmod 644 $(VOICES)/usr/lib/starbound-horizons-remastered/voices/piper_tts/espeakbridge.so
+	install -D -m 644 -t $(VOICES)/usr/share/starbound-horizons-remastered/voices \
+		$(VENDOR)/en_US-libritts_r-medium.onnx $(VENDOR)/en_US-libritts_r-medium.onnx.json $(VENDOR)/MODEL_CARD
+ifdef WITH_TEXTURES
+	# The texture pack: its manifest, README and every set it lists (10 ground, 15 detail).
+	test -s $(VENDOR)/textures/manifest.json || \
+		{ echo "no texture pack in $(VENDOR)/textures: run packaging/build-deb.sh"; exit 1; }
+	test "$$(ls $(VENDOR)/textures/ground/*.sbtx | wc -l)" -eq 10
+	test "$$(ls $(VENDOR)/textures/detail/*.sbtx | wc -l)" -eq 19
+	install -D -m 644 -t $(TEXTURES)/usr/share/starbound-horizons-remastered/textures \
+		$(VENDOR)/textures/manifest.json $(VENDOR)/textures/README
+	install -D -m 644 -t $(TEXTURES)/usr/share/starbound-horizons-remastered/textures/ground \
+		$(VENDOR)/textures/ground/*.sbtx
+	install -D -m 644 -t $(TEXTURES)/usr/share/starbound-horizons-remastered/textures/detail \
+		$(VENDOR)/textures/detail/*.sbtx
+endif
+
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+override_dh_python3:
+	dh_python3 -p starbound-horizons-remastered
+
+# Block-compressed textures barely shrink at higher xz levels: keep the pack's build quick.
+override_dh_builddeb:
+	dh_builddeb -N starbound-horizons-remastered-hd-textures
+ifdef WITH_TEXTURES
+	dh_builddeb -p starbound-horizons-remastered-hd-textures -- -Zxz -z3
+endif

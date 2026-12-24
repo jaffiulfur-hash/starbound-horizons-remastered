@@ -1,0 +1,5 @@
+# Starbound Horizons Remastered (3D). Tested on Debian 13 (x86-64), Python 3.13.5.
+# Keep a single pygame distribution: do not install pygame-ce next to pygame.
+pygame==2.6.1
+moderngl==5.13.0
+glcontext==3.2.0

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.starbound_horizons.remastered</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Starbound Horizons Remastered</name>
+  <summary>Explore a procedural galaxy in 3D</summary>
+  <developer id="is.reykjavik.jafet">
+    <name>Jafet Egill Jafetsson</name>
+  </developer>
+  <description>
+    <p>A hardware-accelerated 3D space exploration and trading sandbox. Fly between star systems, mine
+    asteroids, trade at stations, land on planets, meet alien civilisations and fight raiders.</p>
+    <p>Includes The Meridian Signal, a ten-chapter story campaign with cutscenes and voiced
+    transmissions, and a shared-galaxy multiplayer mode.</p>
+  </description>
+  <launchable type="desktop-id">starbound-horizons-remastered.desktop</launchable>
+  <provides>
+    <binary>starbound-horizons-remastered</binary>
+  </provides>
+  <categories>
+    <category>Game</category>
+    <category>Simulation</category>
+  </categories>
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-fantasy">mild</content_attribute>
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="1.5.2" date="2026-12-23"/>
+    <release version="1.5.1" date="2026-12-23"/>
+    <release version="1.5.0" date="2026-12-23"/>
+    <release version="1.4.1" date="2026-12-22"/>
+    <release version="1.4.0" date="2026-12-21"/>
+    <release version="1.3.1" date="2026-12-21"/>
+    <release version="1.3.0" date="2026-12-21"/>
+    <release version="1.2.1" date="2026-12-21"/>
+    <release version="1.2.0" date="2026-12-20"/>
+    <release version="1.1.0" date="2026-12-20"/>
+    <release version="1.0.1" date="2026-12-20"/>
+    <release version="1.0.0" date="2026-12-20"/>
+  </releases>
+</component>

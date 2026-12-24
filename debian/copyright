@@ -1,0 +1,94 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Starbound Horizons Remastered
+Upstream-Contact: Jafet Egill Jafetsson <jafet@example.invalid>
+
+Files: *
+Copyright: 2025-2026 Jafet Egill Jafetsson
+License: Expat
+
+Files: usr/share/starbound-horizons-remastered/textures/*
+Comment: The high-resolution texture pack in starbound-horizons-remastered-hd-textures.
+ Generated at build time by starbound_remastered/gfx/packgen.py, from this package's
+ own procedural generators (GLSL in gfx/packgen.py and gfx/materials.py); no
+ third-party artwork.
+Copyright: 2025-2026 Jafet Egill Jafetsson
+License: Expat
+
+Files: starbound_remastered/assets/sky/bright_stars.sbc
+Comment: The stars of the HYG star database v4.4 (https://codeberg.org/astronexus/hyg,
+ data/hyg/CURRENT/hyg_v44.csv.gz, SHA-256
+ 00b349893b9a53106dd488d8371e8d2fa586043e500bb3cdb8bff3931682197d) of V magnitude 6.5
+ or brighter, converted to this game's binary format by tools/build_catalogue.py
+ (fields kept: Hipparcos number, J2000 position, V magnitude, B-V, distance, proper
+ name, Bayer and Flamsteed designation). The converted file is a derivative of the
+ database and is distributed under the same licence. The attribution is in the file's
+ header and in the game's credits.
+Copyright: David Nash (astronexus) and the HYG database contributors
+License: CC-BY-SA-4.0
+ This work is licensed under the Creative Commons Attribution-ShareAlike 4.0
+ International License. To view a copy of this license, visit
+ https://creativecommons.org/licenses/by-sa/4.0/
+ On Debian systems, the full text is in /usr/share/common-licenses/CC-BY-SA-4.0.
+
+Files: starbound_remastered/assets/fonts/Quicksand-*
+Copyright: 2011 The Quicksand Project Authors
+License: OFL-1.1
+ This Font Software is licensed under the SIL Open Font License, Version 1.1.
+ The full text is in starbound_remastered/assets/fonts/LICENSE-Quicksand-OFL.txt
+ and at https://openfontlicense.org.
+
+Files: starbound_remastered/assets/fonts/DejaVu*
+Copyright: 2003 Bitstream, Inc.
+ DejaVu changes are in the public domain.
+License: Bitstream-Vera
+ The full text is in starbound_remastered/assets/fonts/LICENSE-DejaVu.txt.
+
+Files: usr/lib/starbound-horizons-remastered/voices/*
+Comment: Piper neural text-to-speech 1.9.2 (https://github.com/OHF-voice/piper1-gpl),
+ shipped in starbound-horizons-remastered-voices as published on PyPI (piper-tts),
+ which includes espeak-ng (https://github.com/espeak-ng/espeak-ng) statically linked
+ and its data. The source of both is available from those projects.
+Copyright: 2022-2025 Michael Hansen and the Piper contributors
+ 2005-2025 Jonathan Duddington, Reece H. Dunn and the espeak-ng contributors
+License: GPL-3+
+
+Files: usr/share/starbound-horizons-remastered/voices/*
+Comment: The voice model en_US-libritts_r-medium for Piper
+ (https://huggingface.co/rhasspy/piper-voices), trained on LibriTTS-R
+ (Koizumi et al., https://www.openslr.org/141/).
+Copyright: 2023 Yuma Koizumi, Heiga Zen, Shigeki Karita, Yifan Ding, Kohei Yatabe,
+ Nobuyuki Morioka, Michiel Bacchiani, Yu Zhang, Wei Han, Ankur Bapna
+ 2023 Michael Hansen (the Piper model)
+License: CC-BY-4.0
+ This work is licensed under the Creative Commons Attribution 4.0 International
+ License. To view a copy of this license, visit
+ https://creativecommons.org/licenses/by/4.0/
+ The attribution is shown in the game's credits.
+
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in "/usr/share/common-licenses/GPL-3".

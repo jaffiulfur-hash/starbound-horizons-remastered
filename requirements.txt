@@ -1,0 +1,6 @@
+# Pinned versions the remastered edition is tested with (Debian 13, Python 3.13).
+pygame==2.6.1
+moderngl==5.13.0
+glcontext==3.2.0
+numpy==2.5.5
+piper-tts==1.9.2  # voiced dialogue (optional: without it, transmissions are subtitled only)

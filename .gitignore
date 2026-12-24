@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+/.smoke/
+/.bench/
+# Large or local-only (kept out of the repository)
+/packaging/vendor/
+/.claude/
+/.pytest_cache/
+.pytest_cache/
+*.pyc
