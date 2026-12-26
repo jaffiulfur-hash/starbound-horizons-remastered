@@ -4,7 +4,7 @@ name: Ray tracing on Windows
 on:
   push:
     branches: ["claude/**"]
-    paths: ["starbound_remastered/gfx/raytrace.py", "starbound_remastered/assets/shaders/**", "tests/test_raytrace.py", ".github/workflows/raytracing-windows.yml"]
+    paths: ["starbound_remastered/gfx/raytrace.py", "starbound_remastered/assets/shaders/**", "tests/test_raytrace.py", "tests/vulkan_half_check.py", ".github/workflows/raytracing-windows.yml"]
   workflow_dispatch:
 
 permissions:
@@ -34,8 +34,9 @@ jobs:
           Get-ChildItem mesa/x64 | Select-Object Name | Out-String
           Copy-Item mesa/x64/opengl32.dll, mesa/x64/libgallium_wgl.dll $dir
           $icd = (Get-ChildItem mesa/x64 -Filter "lvp_icd*.json" | Select-Object -First 1).FullName
-          "VK_DRIVER_FILES=$icd" >> $env:GITHUB_ENV
-          "VK_ICD_FILENAMES=$icd" >> $env:GITHUB_ENV
+          # Vulkan ignores the driver variables for administrators, as this account is: register it.
+          New-Item -Force HKLM:\SOFTWARE\Khronos\Vulkan\Drivers | Out-Null
+          New-ItemProperty -Force HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Name $icd -PropertyType DWord -Value 0 | Out-Null
           "$pwd\mesa\x64" >> $env:GITHUB_PATH
       - name: What is there
         run: |
@@ -50,4 +51,6 @@ jobs:
           from starbound_remastered.gfx import raytrace
           print(raytrace.create(c.extensions), raytrace.unavailable)
           "
+      - run: python -X faulthandler tests/vulkan_half_check.py
+        env: {PYTHONPATH: .}
       - run: python -X faulthandler -m pytest -q -rs tests/test_raytrace.py
