@@ -2,6 +2,22 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
+## Unreleased
+
+### Fixed
+- **The "lag" around asteroids.** In an asteroid field the ship could hit rocks it was nowhere near: it was dragged
+  back up to about 300 m, or held against nothing at full thrust. Collisions are now worked out relative to each
+  rock's own motion. Real hits bounce once, and leaning on a rock slides off it instead of sticking.
+- **A crash on rescue** (and whenever the world's origin moved) with a rock in the mining laser's line.
+- **Asteroid fields without a depot** are a frame of reference too: Stop, brake, flight assist and the speed readout
+  work relative to the field instead of its orbital speed.
+- **Autopilot.** Orbiting no longer rams the target, stops allow for a heavy hold, approach and keep-at-range settle
+  instead of hunting to and fro, mining holds still by moving rocks, and attack steers round obstacles.
+- **Fights in orbit.** Bolts start at the muzzle and hit only what they reach; enemies and aim assist aim at where
+  the target is now.
+- **Sparks, debris and ore** stay beside the ship and rocks in orbit instead of vanishing behind.
+- The physics step in an asteroid field takes about half the time.
+
 ## 1.10.0 — 2026-12-24
 
 ### Changed

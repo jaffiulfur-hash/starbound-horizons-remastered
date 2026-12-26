@@ -61,6 +61,7 @@ class SectorStreamer:
         self.focus: SectorCoord | None = None
         self._cache: OrderedDict[SectorCoord, Sector] = OrderedDict()
         self._queue: deque[SectorCoord] = deque()
+        self._active: list[Sector] | None = None  # the active sectors, until the focus moves
         self.stats = StreamingStats()
 
     # Queries -----------------------------------------------------------------
@@ -94,7 +95,9 @@ class SectorStreamer:
         """The sectors around the focus that the simulation reads from."""
         if self.focus is None:
             return iter(())
-        return (self.get(c) for c in self.focus.neighbours(self.active_radius))
+        if self._active is None:  # read many times a step; they stay loaded while the focus does
+            self._active = [self.get(c) for c in self.focus.neighbours(self.active_radius)]
+        return iter(self._active)
 
     # Streaming ------------------------------------------------------------------
     def set_focus(self, coord: SectorCoord) -> None:
@@ -102,6 +105,7 @@ class SectorStreamer:
         if coord == self.focus:
             return
         self.focus = coord
+        self._active = None
         for c in coord.neighbours(self.active_radius):
             self.get(c)
         self._queue.clear()
@@ -157,4 +161,5 @@ class SectorStreamer:
     def clear(self) -> None:
         self._cache.clear()
         self._queue.clear()
+        self._active = None
         self.focus = None

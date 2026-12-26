@@ -352,10 +352,10 @@ class Combat:
                 if self.encounter_timer <= 0:
                     self.encounter_timer = ENCOUNTER_CHECK
                     events += self.roll_encounter(world)
+        self._move_bolts(world, dt, hits)  # before anyone fires: a new bolt starts at its muzzle's place now
         for enemy in self.enemies:
             self._think(world, enemy, dt, events)
             self._keep_out_of_rocks(world, enemy)
-        self._move_bolts(world, dt, hits)
         events += self._collect_loot(world, dt)
         kept = []
         for enemy in self.enemies:
@@ -394,6 +394,9 @@ class Combat:
         cls = enemy.cls
         enemy.prev_pos.update(enemy.pos)
         enemy.prev_angle = enemy.angle
+        # Move first: the ship and the bolts have already moved this step, and in orbit a step is hundreds of
+        # metres, so aiming from the last step's place missed.
+        enemy.pos += enemy.vel * dt
         enemy.cooldown = max(0.0, enemy.cooldown - dt)
         enemy.jink_cooldown = max(0.0, enemy.jink_cooldown - dt)
         enemy.since_hit += dt
@@ -435,7 +438,6 @@ class Combat:
             change.scale_to_length(step)
         enemy.vel += change
         self._jink(world, enemy)
-        enemy.pos += enemy.vel * dt
         face = aim - enemy.pos if aim is not None else (enemy.vel if enemy.vel.length_squared() > 1 else toward)
         enemy.angle = _turn_towards(enemy.angle, math.atan2(face.y, face.x), cls.turn_rate * dt)
         if aim is not None and enemy.hostile and not world.systems.lost:
@@ -493,18 +495,21 @@ class Combat:
         ship = world.ship
         systems = world.systems
         alive = []
+        carry = ship.frame_vel * dt  # tested in the local frame, like the player's bolts (``SpaceWorld._fire``)
         for bolt in self.bolts:
             bolt.age += dt
             if bolt.age > ENEMY_BOLT_LIFETIME:
                 continue
             move = bolt.vel * dt
-            length = move.length()
+            path = move - carry
+            length = path.length()
             if length == 0:
+                bolt.pos += move
                 alive.append(bolt)
                 continue
-            direction = move / length
-            to_ship = ray_circle(bolt.pos, direction, ship.pos, ship.spec.radius + 1)
-            rock = world.rock_on_ray(bolt.pos, direction, length, 1.0)
+            direction = path / length
+            to_ship = ray_circle(bolt.pos + carry, direction, ship.pos, ship.spec.radius + 1)
+            rock = world.rock_on_ray(bolt.pos + carry, direction, length, 1.0)
             if to_ship is not None and to_ship <= length and not systems.lost and \
                     (rock is None or to_ship < rock.distance):
                 hit = systems.damage(bolt.damage, "weapon")
@@ -517,12 +522,14 @@ class Combat:
             alive.append(bolt)
         self.bolts = alive
 
-    def assisted_aim(self, muzzle: Vector2, ship_vel: Vector2, heading: Vector2, bolt_speed: float) -> Vector2:
+    def assisted_aim(self, muzzle: Vector2, ship_vel: Vector2, heading: Vector2, bolt_speed: float,
+                     lag: float = 0.0) -> Vector2:
         """The player's targeting computer: if an enemy is within ``AIM_ASSIST`` of the nose and in range,
-        aim at where it will be; otherwise straight ahead."""
+        aim at where it will be; otherwise straight ahead. ``lag``: how long ago the enemies' positions are
+        from (they step after the ship)."""
         best = None
         for enemy in self.enemies:
-            to_enemy = enemy.pos - muzzle
+            to_enemy = enemy.pos + enemy.vel * lag - muzzle
             distance = to_enemy.length()
             if distance == 0 or distance > AIM_ASSIST_RANGE:
                 continue
@@ -532,7 +539,7 @@ class Combat:
         if best is None:
             return Vector2(heading)
         enemy = best[1]
-        aim = lead_target(muzzle, enemy.pos, enemy.vel, ship_vel, bolt_speed) - muzzle
+        aim = lead_target(muzzle, enemy.pos + enemy.vel * lag, enemy.vel, ship_vel, bolt_speed) - muzzle
         if aim.length_squared() == 0 or abs((heading.angle_to(aim) + 180) % 360 - 180) > math.degrees(AIM_ASSIST) * 2:
             return Vector2(heading)
         return aim.normalize()

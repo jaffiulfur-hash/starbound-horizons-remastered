@@ -45,6 +45,8 @@ MINE_HEAT_RESUME = 30.0   # ... down to here, so it never overheats and locks
 MINE_DRIFT = 16.0         # relative speed above which mining pauses to hold position
 FRAGMENT_FOLLOW = 160.0   # after a rock breaks, mine the nearest fragment within this of it
 STOPPED_SPEED = 0.8
+SETTLE_RATE = 0.8          # 1/s: close to its distance the ship eases in at this share of the gap a second
+HOLD_SPEED = 0.3           # m/s: on station, the autopilot brakes off any drift above this
 AVOID_MARGIN = 10.0       # extra clearance kept from obstacles
 AVOID_LOOKAHEAD = 70.0    # px ahead of the ship checked for obstacles, plus 1.4 s of travel
 BLOCKED_SECONDS = 0.6     # mining: another rock in the beam's way this long -> circle round for a clear line
@@ -109,15 +111,14 @@ def resolve(world, ref: TargetRef, at: float | None = None) -> Track | None:  # 
         for fragment in world.mining.fragments:
             if fragment.id == ref.id:
                 return Track(Vector2(fragment.pos), Vector2(fragment.vel), fragment.radius)
+        found = world.belt_rock(ref.id)
+        if found is not None:
+            system, _, _, rock = found
+            return Track(rock.position(system.pos, t), rock.velocity(t), rock.radius)
         for sector in world.nearby_sectors():
             for rock in sector.asteroids:
                 if rock.id == ref.id:
                     return Track(Vector2(rock.pos), Vector2(), rock.radius)
-            for system in sector.systems:
-                for belt in contents_of(system).belts:
-                    for rock in belt.rocks:
-                        if rock.id == ref.id:
-                            return Track(rock.position(system.pos, t), rock.velocity(t), rock.radius)
         return None
     if ref.kind == "body":
         for system in world.nearby_systems():
@@ -238,8 +239,11 @@ def steer(ship: Ship, v_des: Vector2, dt: float, face: Vector2 | None = None) ->
                 want = -vel  # a lot to lose: tail-first, so the brake burns the main drive
             else:
                 want = v_des if v_des.length() > DV_DEADBAND else None
-    elif face is not None:
-        want = face
+    else:
+        # On station (not under way): stop the last drift, which nothing else damps along the nose.
+        brake = v_des.length() <= DV_DEADBAND and speed > HOLD_SPEED
+        if face is not None:
+            want = face
     rotate_left = rotate_right = thrust = False
     if want is not None and want.length_squared() > 1e-9:
         err = _wrap(math.atan2(want.y, want.x) - ship.angle)
@@ -285,6 +289,11 @@ def turn_towards(ship: Ship, err: float, dt: float) -> int:
     return 1 if diff > 0 else -1
 
 
+def planned_decel(ship: Ship) -> float:
+    """The deceleration to plan stops with: a full hold makes the ship heavier and its brakes weaker."""
+    return ship.spec.brake_decel * min(1.0, ship.mass_ratio) * BRAKE_MARGIN
+
+
 def range_velocity(ship: Ship, track: Track, distance: float, cruise: float) -> Vector2:
     """Velocity that brings the ship to ``distance`` from the target's surface and holds it there."""
     offset = track.pos - ship.pos
@@ -293,11 +302,12 @@ def range_velocity(ship: Ship, track: Track, distance: float, cruise: float) -> 
         return Vector2(track.vel)
     direction = offset / d
     gap = d - track.radius - ship.spec.radius - distance
-    decel = ship.spec.brake_decel * BRAKE_MARGIN
+    decel = planned_decel(ship)
     if gap >= 0:
-        closing = min(cruise, stopping_speed(gap, decel))
+        # The stopping curve is infinitely steep at the end: following it to zero, the ship hunted to and fro.
+        closing = min(cruise, stopping_speed(gap, decel), gap * SETTLE_RATE)
     else:
-        closing = -min(cruise * 0.5, stopping_speed(-gap, decel) + 4.0)
+        closing = -min(cruise * 0.5, -gap * SETTLE_RATE)
     return track.vel + direction * closing
 
 
@@ -308,9 +318,9 @@ def orbit_velocity(ship: Ship, track: Track, distance: float, sign: float, cruis
     tangent = Vector2(-radial.y, radial.x) * sign
     radius = track.radius + ship.spec.radius + distance
     # The thrust has to supply the centripetal pull, with room to spare for corrections.
-    orbit_speed = min(cruise * 0.6, math.sqrt(0.35 * ship.spec.thrust * radius))
+    orbit_speed = min(cruise * 0.6, math.sqrt(0.35 * ship.spec.thrust * min(1.0, ship.mass_ratio) * radius))
     error = d - radius
-    decel = ship.spec.brake_decel * BRAKE_MARGIN
+    decel = planned_decel(ship)
     inward = math.copysign(min(cruise, stopping_speed(abs(error), decel)), error)
     tangential = orbit_speed * max(0.0, 1.0 - abs(error) / (radius * 2.0))
     v = tangent * tangential - radial * inward
@@ -411,7 +421,7 @@ def avoid(world, ship: Ship, v_des: Vector2, target: Track | None = None) -> Vec
             if best is None or free > best[0]:
                 best = (free, cand)
     free, cand = best  # type: ignore[misc]
-    slow = min(speed, max(15.0, stopping_speed(free, ship.spec.brake_decel * BRAKE_MARGIN)))
+    slow = min(speed, max(15.0, stopping_speed(free, planned_decel(ship))))
     return base + cand * slow
 
 
@@ -644,8 +654,8 @@ class Autopilot:
         offset = track.pos - ship.pos
         flight = offset.length() / max(1.0, cannon.speed)
         aim = offset + (track.vel - ship.vel) * flight
-        controls = steer(ship, range_velocity(ship, track, self.order.distance, ship.spec.max_speed), dt,  # type: ignore[union-attr]
-                         face=aim)
+        hold = range_velocity(ship, track, self.order.distance, ship.spec.max_speed)  # type: ignore[union-attr]
+        controls = steer(ship, avoid(world, ship, hold, track), dt, face=aim)
         relative = (ship.vel - track.vel).length()
         if relative < 40.0 and not controls.thrust:
             # Settled: point the guns, whatever the station-keeping would like.
@@ -701,7 +711,7 @@ class Autopilot:
         hold = range_velocity(ship, track, stand, ship.spec.max_speed)
         if relative > MINE_DRIFT or gap < 4.0:
             controls = steer(ship, hold, dt, face=offset)  # hold station first, then cut
-        elif track.vel.length() < 2.0 and ship.rel_speed > 1.5:
+        elif (track.vel - ship.frame_vel).length() < 2.0 and ship.rel_speed > 1.5:
             controls = steer(ship, ship.vel, dt, face=offset)
             controls = ShipControls(rotate_left=controls.rotate_left, rotate_right=controls.rotate_right, brake=True)
         else:

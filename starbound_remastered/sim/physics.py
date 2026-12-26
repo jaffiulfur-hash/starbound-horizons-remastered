@@ -35,6 +35,21 @@ def circle_contact(body_pos: Vector2, body_vel: Vector2, body_radius: float,
     return Contact(normal=normal, depth=min_dist - dist, impact_speed=max(0.0, closing))
 
 
+def sweep_circle(offset: Vector2, move: Vector2, reach: float) -> float | None:
+    """When a point moving from ``offset`` by ``move`` first comes within ``reach`` of the origin, as a share of
+    the move (0..1); ``None`` if it doesn't, or if it starts inside or is moving away."""
+    c = offset.length_squared() - reach * reach
+    b = offset.dot(move)
+    if c < 0.0 or b >= 0.0:
+        return None
+    a = move.length_squared()
+    disc = b * b - a * c
+    if disc < 0.0:
+        return None
+    t = c / (-b + math.sqrt(disc))  # the smaller root, without cancellation when nearly touching
+    return t if t <= 1.0 else None
+
+
 def resolve_against_static(body_pos: Vector2, body_vel: Vector2, contact: Contact, restitution: float,
                            friction: float = 0.1, obstacle_vel: Vector2 | None = None) -> None:
     """Push the body out of the obstacle and bounce it (obstacle treated as immovable).
