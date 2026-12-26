@@ -34,6 +34,7 @@ jobs:
     timeout-minutes: 45
     env:
       SBH_NO_DIALOGS: "1"
+      SDL_AUDIODRIVER: dummy  # the machine has no sound card
       MESA: 26.3.3
       GALLIUM_DRIVER: llvmpipe  # not its Direct3D 12 driver, which crashes on the machine's Basic Render Driver
     defaults: {run: {shell: pwsh}}
@@ -87,12 +88,16 @@ jobs:
           if ($p.ExitCode) { throw "render: $($p.ExitCode)" }
       - name: Play it
         run: |
+          mkdir check -Force | Out-Null
           $p = Start-Process "$env:RUNNER_TEMP\game\StarboundHorizons.exe" -ArgumentList "--data-dir","$env:RUNNER_TEMP\data","--quick-start","--windowed","--size","1280x720","--max-frames","240","--screenshot","$pwd\check\game.png" -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "the game did not finish" }
           Get-Content "$env:RUNNER_TEMP\data\logs\starbound.log"
           if ($p.ExitCode) { throw "game: $($p.ExitCode)" }
           if (-not (Select-String -Quiet "reversed-Z, 32-bit" "$env:RUNNER_TEMP\data\logs\starbound.log")) { throw "reversed-Z depth is off" }
           if (Select-String -Quiet "Compressed textures unavailable|rendering in a thread|Traceback" "$env:RUNNER_TEMP\data\logs\starbound.log") { throw "see the log" }
+          $sounds = @(Get-ChildItem "$env:RUNNER_TEMP\data\cache\audio\*.pcm").Count
+          "$sounds sounds made by the helper process"
+          if (-not $sounds) { throw "the sound helper made nothing" }
       - name: Screens (terrain workers included)
         run: |
           $p = Start-Process "$env:RUNNER_TEMP\game\StarboundHorizons.exe" -ArgumentList "--smoke","--out","$pwd\check","--size","640x360","--only","title","flight","station","sol_earth","sol_moon" -PassThru
