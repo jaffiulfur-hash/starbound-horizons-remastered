@@ -1,5 +1,5 @@
 # The Windows game: tests, builds and checks it, and keeps the zip and the installer as artifacts.
-# A version tag (v1.10.1) also puts them on a draft GitHub release.
+# A version tag (v1.10.1), or "Run workflow" on main with the release box ticked, also puts them on a draft release.
 name: Windows build
 
 on:
@@ -9,6 +9,11 @@ on:
     paths-ignore: ["docs/**", "attic/**", "debian/**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Make a draft release of this version
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -109,12 +114,22 @@ jobs:
         with: {name: screenshots, path: "check/*.*"}
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main')
     needs: [test, build]
     runs-on: ubuntu-latest
     permissions: {contents: write}
     steps:
       - uses: actions/download-artifact@v7
         with: {name: windows-game}
-      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Starbound Horizons Remastered ${GITHUB_REF_NAME#v}" *windows*
+      - name: Draft the release
         env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
+        run: |
+          version=$(ls *-windows.zip | sed -E 's/.*-([0-9.]+)-windows\.zip/\1/')
+          state=$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          case "$state" in
+            none)  # publishing the draft makes the tag, if there is none yet
+              gh release create "v$version" --draft --target "$GITHUB_SHA" --generate-notes \
+                --title "Starbound Horizons Remastered $version" *windows* ;;
+            true) gh release upload "v$version" --clobber *windows* ;;
+            *) echo "::notice::v$version is already published: left as it is" ;;
+          esac
