@@ -5,18 +5,19 @@ from __future__ import annotations
 import pytest
 
 from starbound_remastered.content.biomes import BIOME_LIST, BIOMES
+from starbound_remastered.core import gpu
 from starbound_remastered.gfx import bake, materials, planetmaps
 from starbound_remastered.sim.surface.tiles import Tile
 
 
 # --- Rules (no GPU) ------------------------------------------------------------------------------------
 def test_integrated_gpus_are_recognised() -> None:
-    assert bake.is_integrated("Mesa Intel(R) Graphics (RPL-S)")
-    assert bake.is_integrated("AMD Radeon(TM) Graphics (radeonsi, rembrandt)")
-    assert bake.is_integrated("llvmpipe (LLVM 19.1.7, 256 bits)")
-    assert not bake.is_integrated("NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2")
-    assert not bake.is_integrated("AMD Radeon RX 7800 XT (radeonsi, navi32)")
-    assert not bake.is_integrated("Intel(R) Arc(TM) A770 Graphics")
+    assert gpu.is_integrated("Mesa Intel(R) Graphics (RPL-S)")
+    assert gpu.is_integrated("AMD Radeon(TM) Graphics (radeonsi, rembrandt)")
+    assert gpu.is_integrated("llvmpipe (LLVM 19.1.7, 256 bits)")
+    assert not gpu.is_integrated("NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2")
+    assert not gpu.is_integrated("AMD Radeon RX 7800 XT (radeonsi, navi32)")
+    assert not gpu.is_integrated("Intel(R) Arc(TM) A770 Graphics")
 
 
 def test_bake_sizes_follow_quality_and_gpu() -> None:

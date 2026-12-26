@@ -24,6 +24,7 @@ from typing import Any
 import moderngl
 import numpy as np
 
+from starbound_remastered.core import gpu
 from starbound_remastered.core.config import detail
 from starbound_remastered.core.rng import rng_for
 from starbound_remastered.gfx import depth, mathx, meshes, shaders, starfx, texpack
@@ -139,8 +140,9 @@ class DetailTextures:
         if sets is None:
             self.release()
             return False
-        size = min(self.size_for(detail(config, "texture_quality"), self.bakery.integrated), *(sf.size for sf in sets))
-        if size != self.size and size != self.loading:
+        size = min(self.size_for(detail(config, "texture_quality"), self.bakery.integrated,
+                                 self.bakery.vram_mb), *(sf.size for sf in sets))
+        if size != (self.loading or self.size):
             self.bakery.cancel(lambda key: key == self.key)
             self.loading = size
             self.bakery.add(self.key, self._load(sets, size))
@@ -154,31 +156,45 @@ class DetailTextures:
         from starbound_remastered.gfx import gltex, texpack
 
         arrays: list[Any] = []
+
+        def ready(level: int) -> None:
+            now = texpack.level_size(size, level)
+            if self.arrays is None or self.arrays[0] is not arrays[0]:
+                if now < self.size and level:
+                    return  # the size in use is still the sharper one
+                self._drop()
+                self.arrays = (arrays[0], arrays[1])
+            self.size = now
+
+        complete = False
         try:
             levels = texpack.mip_levels(size)
-            arrays = [gltex.CompressedArray(size, len(sets), levels, 8.0) for _ in range(2)]
-            done: list[bool] = []
-            yield from texpack.stream((arrays[0], arrays[1]), sets, size, done)
-            arrays[0].check()
-            self.release()
-            self.arrays = (arrays[0], arrays[1])
-            self.size = size
-            arrays = []
+            for _ in range(2):
+                arrays.append(gltex.CompressedArray(size, len(sets), levels, 8.0))
+            yield from texpack.stream((arrays[0], arrays[1]), sets, size, ready)
+            complete = True
             log.info("Texture pack %s layers loaded at %d px", self.key.removeprefix("texpack-"), size)
         except Exception as error:  # noqa: BLE001 - the pack is an extra
             log.warning("Texture pack detail layers unavailable: %s", error)
             self.failed = True
         finally:
             self.loading = 0
-            for a in arrays:
-                a.release()
+            if not complete:  # failed, or cancelled for another size
+                if self.arrays is not None and arrays and self.arrays[0] is arrays[0]:
+                    self.arrays, self.size = None, 0
+                for a in arrays:
+                    a.release()
 
-    def release(self) -> None:
+    def _drop(self) -> None:
         if self.arrays is not None:
             for a in self.arrays:
                 a.release()
             self.arrays = None
             self.size = 0
+
+    def release(self) -> None:
+        self.bakery.cancel(lambda key: key == self.key)
+        self._drop()
 
 
 class GpuMesh:
@@ -450,7 +466,8 @@ class Renderer:
         self.view: FrameView | None = None
         self.extras: list[Any] = []
         # Baked textures: planet maps now, surface materials through the terrain painter.
-        self.bakery = Bakery(ctx)
+        self.gpu = gpu.current(ctx)
+        self.bakery = Bakery(ctx, self.gpu.vram_mb)
         self.planet_maps = PlanetAtlas(ctx, self.bakery, detail(config, "texture_quality"))
         self.detail = DetailTextures(self.bakery)
         self.globe = DetailTextures(self.bakery, texpack.GLOBE_LAYERS, GLOBE_UNITS, texpack.globe_size, "texpack-globe")

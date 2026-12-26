@@ -28,7 +28,7 @@ Files (``<name>.sbtx``): an 8-byte magic, a little-endian u32 header length, a J
 largest down to 4x4 as rows of blocks. ``manifest.json`` lists the sets.
 
 The pack is looked for in ``$SBH_TEXTURE_PACK``, ``<data dir>/textures`` and
-``/usr/share/starbound-horizons-remastered/textures``.
+``/usr/share/starbound-horizons-remastered/textures`` (on Windows: ``textures`` beside the game's program file).
 """
 
 from __future__ import annotations
@@ -38,8 +38,9 @@ import logging
 import os
 import queue
 import struct
+import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -73,7 +74,8 @@ GLOBE_INDEX = {name: i for i, name in enumerate(GLOBE_LAYERS)}
 #: Layers added after the first packs shipped, and what stands in for them in an older pack.
 FALLBACK = {"hull_derelict": "hull_station", "hull_alien": "hull_ship", "hull_bastion": "hull_station",
             "hull_quiet": "hull_station"}
-CHUNK = 4 << 20  # bytes uploaded per step: a few milliseconds of driver time at most
+CHUNK = 4 << 20  # bytes uploaded per step
+FIRST_SIZE = 1024  # a stream's textures come into use at this size, then sharpen as the larger levels arrive
 
 
 # Block compression (numpy) -------------------------------------------------------------------------------
@@ -251,6 +253,8 @@ def search_dirs(data_dir: Path | None = None) -> list[Path]:
         dirs.append(Path(env))
     if data_dir is not None:
         dirs.append(Path(data_dir) / "textures")
+    if getattr(sys, "frozen", False):  # the packaged Windows game
+        dirs.append(Path(sys.executable).parent / "textures")
     dirs.append(SYSTEM_DIR)
     return dirs
 
@@ -309,27 +313,37 @@ def forget() -> None:
 
 
 # Sizes ---------------------------------------------------------------------------------------------------
-def ground_size(quality: str, integrated: bool) -> int:
+def fit(size: int, vram_mb: int) -> int:
+    """``size``, or the largest that leaves the GPU's memory mostly free (0: unknown, no limit). The whole pack takes
+    about 2.1 GB with 8K close-up layers, 1 GB at 4K and 0.3 GB at 2K; running out makes a game stutter badly."""
+    if 0 < vram_mb < 7000:
+        size = min(size, 4096)
+    if 0 < vram_mb < 3500:
+        size = min(size, 2048)
+    return size
+
+
+def ground_size(quality: str, integrated: bool, vram_mb: int = 0) -> int:
     """Pack ground materials to load: 4K on high or ultra with a discrete GPU (or ultra on an integrated
     one), else 2K. (Packs from before 1.3 hold 8K ground; it loads from the 4K level.)"""
     if quality in ("high", "ultra") and not integrated or quality == "ultra":
-        return 4096
+        return fit(4096, vram_mb)
     return 2048
 
 
-def detail_size(quality: str, integrated: bool) -> int:
+def detail_size(quality: str, integrated: bool, vram_mb: int = 0) -> int:
     """The close-up layers: 8K on ultra with a discrete GPU, 4K on high, 2K on medium, 1K on low."""
     if quality == "ultra" and not integrated:
-        return 8192
+        return fit(8192, vram_mb)
     if quality in ("high", "ultra") and not integrated:
-        return 4096
+        return fit(4096, vram_mb)
     return 2048 if quality != "low" else 1024
 
 
-def globe_size(quality: str, integrated: bool) -> int:
+def globe_size(quality: str, integrated: bool, vram_mb: int = 0) -> int:
     """The planet layers: 4K on high or ultra with a discrete GPU, else 2K (1K on low)."""
     if quality in ("high", "ultra") and not integrated:
-        return 4096
+        return fit(4096, vram_mb)
     return 2048 if quality != "low" else 1024
 
 
@@ -363,33 +377,44 @@ class _Reader(threading.Thread):
             self.queue.put(error)
 
 
-def stream(arrays: tuple[Any, Any], sets: list[SetFile], size: int, done: list) -> Iterator[float]:
+def stream(arrays: tuple[Any, Any], sets: list[SetFile], size: int, ready: Callable[[int], None]) -> Iterator[float]:
     """A bakery job: fill ``arrays`` (lh, n: :class:`~starbound_remastered.gfx.gltex.CompressedArray`, layer i
-    from ``sets[i]``) with the levels from ``size`` down, a chunk per step. Appends ``True`` to ``done`` when
-    complete; raises on a bad file."""
+    from ``sets[i]``) with the levels from ``size`` down, a chunk per step, the smallest level first.
+
+    Calls ``ready(level)`` each time the arrays can be sampled from a sharper level: first at ``FIRST_SIZE``
+    (under a tenth of a second's reading), last at level 0. Raises on a bad file or a refused upload."""
     jobs = []  # (layer, set, map, file level, array level)
-    for m in range(2):
-        for layer, sf in enumerate(sets):
-            skip = mip_levels(sf.size) - mip_levels(size)  # the file's levels above the size wanted
-            if skip < 0:
-                raise ValueError(f"{sf.path} is {sf.size} px, smaller than the {size} px asked for")
-            jobs += [(layer, sf, m, skip + lvl, lvl) for lvl in range(arrays[m].levels)]
+    levels = arrays[0].levels
+    for lvl in reversed(range(levels)):
+        for m in range(2):
+            for layer, sf in enumerate(sets):
+                skip = mip_levels(sf.size) - mip_levels(size)  # the file's levels above the size wanted
+                if skip < 0:
+                    raise ValueError(f"{sf.path} is {sf.size} px, smaller than the {size} px asked for")
+                jobs.append((layer, sf, m, skip + lvl, lvl))
     reader = _Reader([(sf, m, level) for _, sf, m, level, _ in jobs])
     reader.start()
     try:
         for layer, sf, m, level, dst_level in jobs:
             s = level_size(sf.size, level)
             row = (s // 4) * 16
+            last = layer == len(sets) - 1
             y = 0
             while y < s:
                 item = reader.queue.get()
                 if isinstance(item, Exception):
                     raise item
                 rows = len(item) // row * 4
-                arrays[m].write(dst_level, layer, y, rows, item)
+                arrays[m].write(dst_level, layer, y, rows, item, verify=last and y + rows >= s)
                 y += rows
                 yield len(item) * 0.05
-        done.append(True)
+            if last and m == 1 and level_size(size, dst_level) >= min(FIRST_SIZE, size):
+                for array in arrays:
+                    array.check()
+                    array.set_base_level(dst_level)
+                    if dst_level == 0:
+                        array.finish()
+                ready(dst_level)
     finally:
         reader.stop.set()
         while reader.is_alive():

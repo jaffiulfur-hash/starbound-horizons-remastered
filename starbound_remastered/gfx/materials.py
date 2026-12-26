@@ -299,7 +299,7 @@ class MaterialSet:
         pack = bank.pack
         if pack is not None and all(MATERIALS[m].name in pack.ground for m in materials):
             sets = [pack.ground[MATERIALS[m].name] for m in materials]
-            size = min(texpack.ground_size(bank.quality, bank.bakery.integrated), *(sf.size for sf in sets))
+            size = min(texpack.ground_size(bank.quality, bank.bakery.integrated, bank.bakery.vram_mb), *(sf.size for sf in sets))
         else:
             size = 0
         if size >= bake.max_size(bank.quality, bank.bakery.integrated):  # never coarser than a bake
@@ -315,24 +315,25 @@ class MaterialSet:
         try:
             levels = texpack.mip_levels(size)
             aniso = anisotropy(self.bank.aniso_quality, self.bank.bakery.integrated)
-            arrays = [gltex.CompressedArray(size, len(sets), levels, aniso) for _ in range(2)]
-            done: list[bool] = []
-            yield from texpack.stream((arrays[0], arrays[1]), sets, size, done)
-            arrays[0].check()
-            if self.array is None:  # released while loading
-                raise _Released
-            self.pack = (arrays[0], arrays[1])
-            self.size = size
-            self.bytes = arrays[0].bytes + arrays[1].bytes
-            arrays = []
-        except _Released:
-            pass
+            for _ in range(2):
+                arrays.append(gltex.CompressedArray(size, len(sets), levels, aniso))
+
+            def ready(level: int) -> None:
+                self.pack = (arrays[0], arrays[1])
+                self.size = texpack.level_size(size, level)
+                self.bytes = arrays[0].bytes + arrays[1].bytes
+
+            yield from texpack.stream((arrays[0], arrays[1]), sets, size, ready)
+            arrays = []  # the set owns them now
         except Exception as error:  # noqa: BLE001 - the pack is an extra: fall back to baking
             log.warning("Texture pack ground materials unavailable (%s): baking them instead", error)
+            self.pack, self.size = None, self.baked_size
             target = bake.max_size(self.bank.quality, self.bank.bakery.integrated)
             if self.array is not None and target > self.size:
                 yield from self._upgrade(target)
         finally:
+            if arrays:  # failed, or released while loading
+                self.pack = None
             for a in arrays:
                 a.release()
 
@@ -341,6 +342,7 @@ class MaterialSet:
         if self.array is not None:
             self.array.release()
         self.array, self.size = array, size
+        self.baked_size = size
         self.bytes = size * size * 4 * len(self.materials) * 4 // 3
 
     def _upgrade(self, target: int) -> Iterator[float]:
@@ -418,9 +420,6 @@ class MaterialSet:
                 a.release()
             self.pack = None
 
-
-class _Released(Exception):
-    """The set was released while its pack maps were loading."""
 
 
 class MaterialBank:

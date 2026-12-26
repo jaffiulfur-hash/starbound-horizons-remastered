@@ -165,6 +165,35 @@ void main() {
 }
 """
 
+PACK_DETAIL = """// Texture pack detail, projected three ways and blended by the weights w. A projection that would barely show
+// is skipped (most of a globe or a rock needs one of the three), which saves most of the texture reads. The
+// gradients are given because the reads sit in branches. L: albedo, H: height; returns the tangent-space bump.
+vec3 pack_detail(vec3 q, vec3 gx, vec3 gy, vec3 w, float layer, vec3 side, out float L, out float H) {
+    w = max(w - 0.04, 0.0);
+    w /= w.x + w.y + w.z;
+    vec3 bump = vec3(0.0);
+    vec2 lh = vec2(0.0);
+    if (w.x > 0.0) {
+        lh += textureGrad(u_detail_lh, vec3(q.zy, layer), gx.zy, gy.zy).rg * w.x;
+        vec2 t = textureGrad(u_detail_n, vec3(q.zy, layer), gx.zy, gy.zy).rg * 2.0 - 1.0;
+        bump += vec3(0.0, t.y, t.x) * (side.x * w.x);
+    }
+    if (w.y > 0.0) {
+        lh += textureGrad(u_detail_lh, vec3(q.xz, layer), gx.xz, gy.xz).rg * w.y;
+        vec2 t = textureGrad(u_detail_n, vec3(q.xz, layer), gx.xz, gy.xz).rg * 2.0 - 1.0;
+        bump += vec3(t.x, 0.0, t.y) * (side.y * w.y);
+    }
+    if (w.z > 0.0) {
+        lh += textureGrad(u_detail_lh, vec3(q.xy, layer), gx.xy, gy.xy).rg * w.z;
+        vec2 t = textureGrad(u_detail_n, vec3(q.xy, layer), gx.xy, gy.xy).rg * 2.0 - 1.0;
+        bump += vec3(t.x, t.y, 0.0) * (side.z * w.z);
+    }
+    L = lh.r;
+    H = lh.g;
+    return bump;
+}
+"""
+
 MESH_FS = """
 #version 330 core
 """ + NOISE + LIGHTING + """
@@ -336,7 +365,7 @@ uniform sampler2DArray u_detail_lh;  // texture pack detail layers (units 2, 3)
 uniform sampler2DArray u_detail_n;
 uniform float u_hd;
 out vec4 f_color;
-void main() {
+""" + PACK_DETAIL + """void main() {
     vec3 n = normalize(v_normal);
     float d = fbm(v_obj, 4);
     float speck = smoothstep(0.72, 0.8, vnoise(v_obj * 4.0));
@@ -348,15 +377,8 @@ void main() {
         w /= w.x + w.y + w.z;
         float layer = fract(v_seed * 3.7) < 0.5 ? 2.0 : 3.0;
         vec3 p = v_obj * 0.18;
-        vec4 lx = texture(u_detail_lh, vec3(p.zy, layer)), ly = texture(u_detail_lh, vec3(p.xz, layer));
-        vec4 lz = texture(u_detail_lh, vec3(p.xy, layer));
-        vec2 nx = texture(u_detail_n, vec3(p.zy, layer)).rg * 2.0 - 1.0;
-        vec2 ny = texture(u_detail_n, vec3(p.xz, layer)).rg * 2.0 - 1.0;
-        vec2 nz = texture(u_detail_n, vec3(p.xy, layer)).rg * 2.0 - 1.0;
-        float L = lx.r * w.x + ly.r * w.y + lz.r * w.z;
-        float H = lx.g * w.x + ly.g * w.y + lz.g * w.z;
-        vec3 bump = vec3(0.0, nx.y, nx.x) * sign(on.x) * w.x + vec3(ny.x, 0.0, ny.y) * sign(on.y) * w.y
-                  + vec3(nz.x, nz.y, 0.0) * sign(on.z) * w.z;
+        float L, H;
+        vec3 bump = pack_detail(p, dFdx(p), dFdy(p), w, layer, sign(on), L, H);
         albedo = mix(albedo, v_color * 0.95, 0.4) * (0.35 + 1.3 * L) * mix(0.6, 1.0, smoothstep(0.15, 0.6, H));
         n = normalize(n + v_rot * bump * 2.2);
     }
@@ -424,7 +446,7 @@ vec3 spin_y(vec3 d, float a) {
     float c = cos(a), s = sin(a);
     return vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
 }
-void main() {
+""" + PACK_DETAIL + """void main() {
     vec3 n0 = normalize(v_normal);
     vec3 d = normalize(v_dir);
     if (u_kind == 5) d = spin_y(d, u_time * 0.004 * sin(d.y * 7.0 + u_seed));  // bands drift apart
@@ -473,14 +495,8 @@ void main() {
                 w /= w.x + w.y + w.z;
                 vec3 q = od * 1.25 + 0.5;
                 vec3 qx = turn * ddx * 1.25, qy = turn * ddy * 1.25;
-                vec2 nx = textureGrad(u_detail_n, vec3(q.zy, layer_o), qx.zy, qy.zy).rg * 2.0 - 1.0;
-                vec2 ny = textureGrad(u_detail_n, vec3(q.xz, layer_o), qx.xz, qy.xz).rg * 2.0 - 1.0;
-                vec2 nz = textureGrad(u_detail_n, vec3(q.xy, layer_o), qx.xy, qy.xy).rg * 2.0 - 1.0;
-                float L = textureGrad(u_detail_lh, vec3(q.zy, layer_o), qx.zy, qy.zy).r * w.x
-                        + textureGrad(u_detail_lh, vec3(q.xz, layer_o), qx.xz, qy.xz).r * w.y
-                        + textureGrad(u_detail_lh, vec3(q.xy, layer_o), qx.xy, qy.xy).r * w.z;
-                vec3 on = vec3(0.0, nx.y, nx.x) * sign(od.x) * w.x + vec3(ny.x, 0.0, ny.y) * sign(od.y) * w.y
-                        + vec3(nz.x, nz.y, 0.0) * sign(od.z) * w.z;
+                float L, H;
+                vec3 on = pack_detail(q, qx, qy, w, layer_o, sign(od), L, H);
                 albedo *= max(0.25, 1.0 + (L - 0.5) * 2.0);
                 g -= transpose(turn) * on * 0.9;
             }
@@ -504,14 +520,8 @@ void main() {
                 float f = o == 0 ? 8.0 : 64.0;
                 vec3 q = d * f + float(o) * 0.37;
                 vec3 qx = ddx * f, qy = ddy * f;
-                vec2 nx = textureGrad(u_detail_n, vec3(q.zy, layer), qx.zy, qy.zy).rg * 2.0 - 1.0;
-                vec2 ny = textureGrad(u_detail_n, vec3(q.xz, layer), qx.xz, qy.xz).rg * 2.0 - 1.0;
-                vec2 nz = textureGrad(u_detail_n, vec3(q.xy, layer), qx.xy, qy.xy).rg * 2.0 - 1.0;
-                float L = textureGrad(u_detail_lh, vec3(q.zy, layer), qx.zy, qy.zy).r * w.x
-                        + textureGrad(u_detail_lh, vec3(q.xz, layer), qx.xz, qy.xz).r * w.y
-                        + textureGrad(u_detail_lh, vec3(q.xy, layer), qx.xy, qy.xy).r * w.z;
-                detail_n += k * (vec3(0.0, nx.y, nx.x) * sign(d.x) * w.x + vec3(ny.x, 0.0, ny.y) * sign(d.y) * w.y
-                               + vec3(nz.x, nz.y, 0.0) * sign(d.z) * w.z);
+                float L, H;
+                detail_n += k * pack_detail(q, qx, qy, w, layer, sign(d), L, H);
                 detail_l += k * (L - 0.5);
             }
             albedo *= max(0.2, 1.0 + mag * detail_l * 1.1);

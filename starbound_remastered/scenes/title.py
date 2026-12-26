@@ -192,6 +192,9 @@ class TitleScene(MenuScene):
         rect = self.panel_rect(c)
         rect.y = max(rect.y, y + c.px(270))
         self._draw_menu_panel(c, rect)
+        if self.app.gpu_notice:
+            c.paragraph(self.app.gpu_notice, pygame.Rect(c.width - c.px(588), c.px(28), c.px(560), c.px(120)), 16,
+                         UI["warning"])
         c.text(f"{GAME_TITLE} {__version__}", (c.width - c.px(28), c.height - c.px(36)), 14, UI["text_dim"],
                align="right")
         footer_hint(c, [("↑↓", "choose"), ("Enter", "select"), ("F11", "fullscreen"), ("F3", "diagnostics")],

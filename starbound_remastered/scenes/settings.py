@@ -134,6 +134,8 @@ class SettingsScene(MenuScene):
             return d.visual_style == "cinematic"
 
         return [
+            Item("Graphics card", value=self.gpu_label, enabled=lambda: False, key="gpu",
+                 hint=self.app.gpu_notice or "The GPU the game is running on"),
             Item("Quality", value=self.quality_label, adjust=self.adjust_quality, key="quality",
                  hint="Preset for every detail setting: Low, Medium, High, Ultra (Custom after changing one "
                       "in Graphics detail)"),
@@ -166,7 +168,7 @@ class SettingsScene(MenuScene):
                  hint="Rendering is always HDR; compact buffers use half the memory and bandwidth"),
             Item("HD textures", value=self.hd_textures_label, adjust=lambda _: self.toggle("hd_textures"),
                  enabled=self.hd_textures_installed, key="hd_textures",
-                 hint="The high-resolution texture pack: 8K ground on ultra, 4K on high (from the next landing)"),
+                 hint="The high-resolution texture pack: up to 8K hulls on ultra, 4K on high, fitted to the card's memory"),
             Item("Anti-aliasing", value=lambda: f"{d.msaa}× MSAA" if d.msaa else "Off", adjust=self.adjust_msaa,
                  key="msaa", hint="Smooths jagged edges; higher costs more"),
             Item("Render scale", value=lambda: percent(d.render_scale), adjust=self.adjust_render_scale,
@@ -446,6 +448,10 @@ class SettingsScene(MenuScene):
 
     def adjust_fov(self, step: int) -> None:
         self.display_cfg.fov = clamp_step(self.display_cfg.fov, 2.0, 45.0, 90.0, step)
+
+    def gpu_label(self) -> str:
+        renderer = self.app.window.renderer if self.app.window is not None else None
+        return renderer.gpu.name if renderer is not None else "None"
 
     @staticmethod
     def hd_textures_installed() -> bool:

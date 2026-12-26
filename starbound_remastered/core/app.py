@@ -23,6 +23,7 @@ import pygame
 
 from starbound_remastered import GAME_TITLE, __version__
 from starbound_remastered.audio.manager import AudioManager
+from starbound_remastered.core import gpu
 from starbound_remastered.core.config import Config, config_path, save_config
 from starbound_remastered.core.input import InputMap, InputState
 from starbound_remastered.core.saves import SaveManager
@@ -101,6 +102,7 @@ class App:
         self.window: GLWindow | None = None
         self.canvas: Canvas | None = None
         self.stats = FrameStats()
+        self.gpu_notice = ""  # shown on the title screen: the game runs on the slower of two GPUs
         self.audio = AudioManager(config.audio, data_dir / "cache" / "audio", enabled=sound,
                                   threaded=self.platform.audio.threaded_render, buffer=self.platform.audio.buffer)
         self.saves = SaveManager(data_dir / "saves")
@@ -131,6 +133,7 @@ class App:
             texpack.set_data_dir(self.data_dir)
 
             self.window.renderer = Renderer(self.window.ctx, self.config.display)
+            self._check_gpu(self.window.renderer.gpu)
         self.canvas = Canvas(self.window.ui_surface, self.config.display.ui_scale)
         pygame.key.set_repeat(0)
         self.input_map = InputMap(self.config.controls.bindings, fixed=self.platform.fixed_bindings)
@@ -138,6 +141,14 @@ class App:
         self.audio.init()
         self._clock = pygame.time.Clock()
         self._initialized = True
+
+    def _check_gpu(self, used: gpu.Gpu) -> None:
+        """Log the graphics card, and keep a notice for the title screen when the PC has a faster one."""
+        log.info("Graphics card: %s%s", used.summary(), " (ray-tracing cores)" if used.rtx else "")
+        better = gpu.better_adapter(used, gpu.windows_adapters())
+        if better is not None:
+            self.gpu_notice = gpu.WINDOWS_GPU_HELP.format(used=used.name, better=better.name)
+            log.warning("%s", self.gpu_notice)
 
     def start(self, scene: Scene) -> None:
         self.scenes.push(scene)
@@ -376,7 +387,7 @@ class App:
                  f"game {self.window.size[0]}x{self.window.size[1]}   "
                  f"screen {self.window.screen_size[0]}x{self.window.screen_size[1]}",
                  f"GPU {self.window.gpu_frame_ms:4.1f} ms   UI rows sent {self.window.ui_upload_rows}",
-                 self.window.gl_info.get("renderer", "headless")]
+                 r.gpu.summary() if r is not None else "headless"]
         top = self.scenes.top
         extra = top.diagnostics() if top is not None and hasattr(top, "diagnostics") else []
         x, y = c.px(16), c.height - c.px(16) - c.px(22) * (len(lines) + len(extra))
