@@ -666,7 +666,7 @@ uniform vec4 u_gal_shape[GAL];   // position angle, axis ratio, brightness, spir
 uniform vec4 u_hot[HOT];         // young stars lighting the nebulae: direction, halo size
 uniform int u_detail;            // 0 low, 1 high: march steps and star layers
 uniform float u_texel;           // angular size of a texel (radians)
-uniform float u_haze;            // the cinematic style's painted wash over the whole sky (0: none)
+uniform float u_real;            // 1: the cinematic style's sky, after photographs of the Milky Way
 in vec2 v_ndc;
 out vec4 f_color;
 
@@ -684,6 +684,46 @@ vec3 hash33(vec3 p) {
 vec3 star_colour(float t) {
     vec3 cool = vec3(1.0, 0.55, 0.28), sun = vec3(1.0, 0.9, 0.78), hot = vec3(0.62, 0.74, 1.0);
     return t < 0.5 ? mix(cool, sun, t * 2.0) : mix(sun, hot, (t - 0.5) * 2.0);
+}
+float ridged(vec3 p, int octaves);
+// The Milky Way in a long exposure: a warm oval bulge, a band of blue-white star clouds fading towards the
+// anticentre, split by the Great Rift, whose dust sends ragged fingers off the plane.
+vec3 milky_way(vec3 d, vec3 seedv, float lat, float lon, out float dens, out float tau) {
+    float warp = (fbm(d * 2.2 + seedv, 3) - 0.5) * 0.07;
+    float b = lat - warp;
+    float inner = exp(-lon * lon * 0.9);
+    float along = 0.22 + 0.78 * inner + 0.30 * exp(-pow((lon - 1.35) / 0.28, 2.0))   // Cygnus
+                + 0.22 * exp(-pow((lon + 1.25) / 0.25, 2.0));                          // and Carina
+    float thick = 0.075 + 0.075 * inner;
+    float band = exp(-pow(abs(b) / thick, 1.5));
+    float glow = exp(-abs(b) / (thick * 2.2)) * 0.22;
+    float bulge = exp(-1.7 * length(vec2(lon / 0.42, b / 0.21)));
+    // Star clouds, a little stretched along the plane, down to a fine grain of unresolved stars.
+    vec3 q = d * 6.0 + seedv * 1.3;
+    float clouds = smoothstep(0.30, 0.72, fbm(q, 5));
+    float knots = smoothstep(0.38, 0.75, fbm(d * 21.0 - seedv, 4));
+    float grain = fbm(d * 110.0 + seedv, 3);
+    float light = (0.25 + 1.0 * clouds + 0.8 * knots * clouds) * (0.65 + 0.7 * grain);
+    vec3 col = mix(vec3(0.72, 0.80, 1.0), vec3(1.0, 0.86, 0.68), smoothstep(0.1, 0.9, inner));
+    vec3 c = col * (band * light + glow) * along * 0.095;
+    c += vec3(1.0, 0.76, 0.48) * bulge * (0.55 + 0.5 * light) * 0.26;
+    // Far off the plane: starlight on thin wisps of dust, only just there.
+    float wisps = fbm(d * 2.6 + seedv * 0.4 + (fbm(d * 3.7 - seedv, 3) - 0.5) * 1.5, 5);
+    c += vec3(0.62, 0.70, 0.95) * smoothstep(0.42, 0.8, wisps) * 0.006;
+    // The Great Rift: a winding lane just off the middle, strongest from the centre round to Cygnus.
+    vec3 p = d * 4.2 + seedv * 0.7;
+    vec3 w = vec3(fbm(p, 4), fbm(p + 5.2, 4), fbm(p + 9.7, 4)) - 0.5;
+    float path = b - 0.012 - 0.03 * sin(lon * 2.3 + seedv.x) - w.x * 0.12;
+    float wide = 0.028 + 0.022 * inner;
+    float rift = exp(-pow(path / wide, 2.0));
+    float reach = exp(-pow(path / (wide * 2.9), 2.0));
+    float veil = fbm(p * 2.3 + w * 3.0, 5);
+    float thread = ridged(p * 3.1 + w * 4.5, 5);
+    float side = smoothstep(-1.5, -0.5, lon) * (1.0 - smoothstep(1.5, 2.2, lon));
+    tau = rift * (0.35 + 2.4 * smoothstep(0.30, 0.62, veil)) * (0.35 + 0.65 * side)
+        + reach * (3.2 * smoothstep(0.50, 0.72, veil) + 1.9 * smoothstep(0.50, 0.85, thread)) * (0.4 + 0.6 * side);
+    dens = clamp(band * along + bulge, 0.0, 1.0);
+    return c;
 }
 float ridged(vec3 p, int octaves) {
     float a = 0.5, s = 0.0;
@@ -747,13 +787,17 @@ void main() {
 
     // Resolved faint stars, denser in the band.
     float dens = 0.18 + 0.82 * (band + bulge * 0.6);
+    if (u_real > 0.0) {
+        galaxy = milky_way(d, seedv, lat, lon, dens, tau) * u_band;
+        dens = 0.38 + 0.8 * dens;
+    }
     vec3 stars = star_layer(d, 260.0, 0.22 * dens + 0.03, 0.08, 1.0);
     stars += star_layer(d, 520.0, 0.30 * dens + 0.02, 0.03, 2.0);
     if (u_detail > 0) {
         stars += star_layer(d, 900.0, 0.38 * dens + 0.01, 0.015, 3.0);
     }
-    vec3 c = vec3(0.0006, 0.0008, 0.0016) + (galaxy + stars) * exp(-tau);
-    c *= mix(vec3(1.0), vec3(1.0, 0.82, 0.7), clamp(tau * 0.4, 0.0, 1.0)) ;  // reddening behind dust
+    vec3 c = vec3(0.0006, 0.0008, 0.0016) + (galaxy + stars) * exp(-tau * (u_real > 0.0 ? vec3(0.80, 1.0, 1.28) : vec3(1.0)));
+    if (u_real == 0.0) c *= mix(vec3(1.0), vec3(1.0, 0.82, 0.7), clamp(tau * 0.4, 0.0, 1.0)) ;  // reddening behind dust
 
     // Far galaxies: small tilted ellipses with a bright core (and a hint of arms).
     for (int i = 0; i < GAL; i++) {
@@ -789,6 +833,7 @@ void main() {
         if (dot(d, n.xyz) < cos(min(1.5, n.w * 2.2))) continue;
         vec4 mixv = u_neb_mix[i];
         vec3 off = vec3(mixv.w, mixv.w * 1.7, mixv.w * 0.4);
+        float fine = u_real > 0.0 ? 0.3 / n.w : 1.0;  // small nebulae have the same detail as large ones
         // Elongated, tilted, with a ragged outline: the radius itself is noisy at two scales.
         vec3 t1 = normalize(cross(n.xyz, abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0)));
         vec3 t2 = cross(n.xyz, t1);
@@ -797,18 +842,19 @@ void main() {
         uv = vec2(cos(pa) * uv.x - sin(pa) * uv.y, sin(pa) * uv.x + cos(pa) * uv.y);
         uv.y /= 0.45 + 0.4 * fract(mixv.w * 0.37);
         float ang = length(uv);
-        float edge_n = fbm(d * 5.0 + off, 4) * 0.8 + fbm(d * 17.0 - off, 3) * 0.5;
+        float core_size = u_real > 0.0 ? 0.22 : 0.35;
+        float edge_n = fbm(d * 5.0 * fine + off, 4) * 0.8 + fbm(d * 17.0 * fine - off, 3) * 0.5;
         float shape = smoothstep(n.w * (0.55 + 0.9 * edge_n), n.w * 0.1, ang);
         if (shape <= 0.0) continue;
-        vec3 hcol = mix(vec3(1.0, 0.18, 0.3), u_neb_a * 8.0, 0.25);   // H-alpha, nudged to the scene hint
-        vec3 ocol = mix(vec3(0.15, 0.85, 0.78), u_neb_b * 10.0, 0.25); // O-III
+        vec3 hcol = mix(vec3(1.0, 0.18, 0.3), u_neb_a * 8.0, 0.25 - 0.17 * u_real);   // H-alpha, nudged to the scene hint
+        vec3 ocol = mix(vec3(0.15, 0.85, 0.78), u_neb_b * 10.0, 0.25 - 0.17 * u_real); // O-III
         vec3 rcol = vec3(0.35, 0.5, 1.0);                               // reflection haze
         float dt = 1.0 / float(steps);
-        float core = exp(-pow(ang / (n.w * 0.35), 2.0));  // ionised, hot centre
+        float core = exp(-pow(ang / (n.w * core_size), 2.0));  // ionised, hot centre
         for (int k = 0; k < 18; k++) {
             if (k >= steps) break;
             float t = 1.0 + (float(k) + 0.5) * dt;
-            vec3 p = d * (9.0 * t) + off;
+            vec3 p = d * (9.0 * fine + 9.0 * (t - 1.0)) + off;
             // Domain warp: two levels of turbulence stretch the gas into veils and filaments.
             vec3 w1 = vec3(fbm(p * 0.7, 3), fbm(p * 0.7 + 3.3, 3), fbm(p * 0.7 + 7.1, 3)) - 0.5;
             vec3 q = p + w1 * 3.0;
@@ -820,7 +866,7 @@ void main() {
             // Emission: hydrogen everywhere, oxygen towards the hot centre, blue reflection off dust.
             vec3 e = mix(hcol, ocol * 1.3, core * (1.0 - mixv.x) * 0.85) * rho
                    + rcol * dusty * mixv.y * 0.3 * (0.4 + core);
-            neb += trans * e * dt;
+            neb += trans * e * dt * (u_real > 0.0 && n.w > 0.1 ? 0.28 : 1.0);  // the wide one is faint
             trans *= exp(-(dusty * 3.0 + rho * 0.4) * dt);
         }
     }
@@ -832,23 +878,10 @@ void main() {
         float ang = length(cross(d, h.xyz));
         if (dot(d, h.xyz) < 0.0) continue;
         float g = exp(-ang * ang / (h.w * h.w));
-        neb += vec3(0.55, 0.7, 1.0) * (g * 0.4 + exp(-ang / (h.w * 2.5)) * 0.03) * u_neb_strength;
+        neb += vec3(0.55, 0.7, 1.0) * (g * 0.4 + exp(-ang / (h.w * 2.5)) * 0.03) * u_neb_strength * (1.0 - 0.75 * u_real);
     }
     // Nebula dust hides the galaxy behind it.
     c = c * mix(1.0, trans, 0.9) + neb;
-    if (u_haze > 0.0) {
-        // The cinematic wash: faint interstellar gas over the whole sky in the scene's two colours, in broad
-        // warped clouds with brighter ridges and dark dust between, so no view of space is an empty black.
-        vec3 hp = d * 1.7 + seedv * 0.21;
-        hp += (vec3(fbm(hp * 0.9, 3), fbm(hp * 0.9 + 4.7, 3), fbm(hp * 0.9 + 8.3, 3)) - 0.5) * 2.2;
-        float cloud = smoothstep(0.30, 0.85, fbm(hp, 5));
-        float ridge = pow(ridged(hp * 2.3 + 3.0, 4), 3.0);
-        float tint = smoothstep(0.25, 0.75, fbm(hp * 0.6 - 2.0, 3));
-        vec3 hue = mix(u_neb_a * 11.0, u_neb_b * 15.0, tint);
-        float lanes = smoothstep(0.55, 0.8, fbm(hp * 2.9 + 7.0, 4));
-        vec3 wash = hue * (cloud * 0.07 + cloud * ridge * 0.16) * (1.0 - lanes * 0.85);
-        c = c * (1.0 - lanes * cloud * 0.6) + wash * u_haze;
-    }
     f_color = vec4(c, 1.0);
 }
 """

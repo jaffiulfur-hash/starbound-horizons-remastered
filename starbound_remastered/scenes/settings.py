@@ -141,7 +141,7 @@ class SettingsScene(MenuScene):
                       "in Graphics detail)"),
             Item("Visual style", value=lambda: d.visual_style.title(), adjust=self.adjust_visual_style,
                  key="visual_style",
-                 hint="Cinematic: vivid nebula skies, film lens and grade, light shafts, cutscene depth of field. "
+                 hint="Cinematic: the Milky Way in a long exposure, film lens and grade, light shafts, cutscene depth of field. "
                       "Astronomical: the real sky by magnitude, eye adaptation"),
             Item("Light shafts", value=lambda: on_off(d.light_shafts), adjust=lambda _: self.toggle("light_shafts"),
                  enabled=cinematic, key="light_shafts", hint="Cinematic: god rays from a star past planets and ships"),

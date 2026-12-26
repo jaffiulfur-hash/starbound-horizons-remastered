@@ -39,7 +39,7 @@ class TitleBackdrop:
         if r.astronomical:
             r.sol_sky(view)  # the real sky: the scene is staged near the Sun
         else:
-            r.sky(view, 17, ("indigo", "nebula_pink"), 1.25)
+            r.sky(view, 88, ("indigo", "nebula_pink"), 1.25)  # a sky with its core behind the ship
         r.star((-9000.0, 3500.0, 6000.0), 380.0, "gold", "amber", 3)
         r.planet(self.giant, 11, 900.0, (1500.0, -500.0, -3600.0), t * 0.01, 0.42)
         r.planet(self.moon, 4242, 60.0, (380.0, 160.0, -1500.0), t * 0.02, 0.2)

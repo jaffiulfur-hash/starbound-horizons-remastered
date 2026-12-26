@@ -58,7 +58,9 @@ def test_letterbox_bars(measured: dict) -> None:
     assert measured["no_letterbox_top"] > 10.0
 
 
-def test_the_dramatic_sky_is_brighter_and_fuller(measured: dict) -> None:
-    assert measured["sky_cinematic"] > 2.5 * measured["sky_plain"]
+def test_the_dramatic_sky_is_bright_where_the_galaxy_is_and_dark_elsewhere(measured: dict) -> None:
+    assert measured["sky_core"] > 0.03 > 0.01 > measured["sky_off_band"]
+    red, _, blue = measured["sky_core_colour"]
+    assert red > 1.2 * blue  # the core is warm
     assert measured["nebulae_dramatic"] > measured["nebulae_plain"]
     assert measured["sky_cinematic_face"] >= 1024

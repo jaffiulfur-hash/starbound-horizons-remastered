@@ -145,27 +145,28 @@ def main() -> None:
     frame((0, 0, 0), (0, 0, -1), star=(1500.0, 600.0, -9000.0))
     out["no_letterbox_top"] = float(_ldr(w)[:8].mean())
 
-    # 6. The dramatic sky: brighter than the same seed's plain painted sky, with more nebulae.
-    def sky_mean() -> float:
-        cube = r.sky_cube
-        n = cube.size[0]
-        total = 0.0
-        for face in range(6):
-            total += float(np.frombuffer(cube.read(face), dtype=np.float16).astype(np.float64).mean())
-        return total / 6
-
+    # 6. The dramatic sky: a bright, warm galactic core, dark space off the band, and more nebulae.
     frame((0, 0, 0), (0, 0, -1))
-    out["sky_cinematic"] = sky_mean()
+    lay = sky_layout(17, True)
+
+    def patch(direction) -> np.ndarray:  # type: ignore[no-untyped-def]
+        """The mean colour of the sky within about 17 degrees of a direction."""
+        d = np.array(direction)
+        total, weight = np.zeros(3), 0.0
+        n = r.sky_cube.size[0]
+        c = (np.arange(n) + 0.5) / n * 2 - 1
+        for face, (forward, right, up) in enumerate(r._CUBE_FACES):
+            rays = np.array(forward) + c[None, :, None] * np.array(right) + c[:, None, None] * np.array(up)
+            near = rays @ d / np.linalg.norm(rays, axis=2) > 0.956
+            colour = np.frombuffer(r.sky_cube.read(face), dtype=np.float16).reshape(n, n, 3).astype(np.float64)
+            total += colour[near].sum(axis=0)
+            weight += near.sum()
+        return total / weight
+
+    core = patch(lay["centre"])
+    out["sky_core"], out["sky_core_colour"] = float(core.mean()), core.tolist()
+    out["sky_off_band"] = float(patch(tuple(-c for c in lay["pole"])).mean())
     out["sky_cinematic_face"] = r.sky_cube.size[0]
-    cfg.visual_style = "astronomical"
-    r._sky_key = None
-    view = look_view((0, 0, 0), (0, 0, -1), 60.0, rsize, near=1.0, far=1e6)
-    w.begin_frame()
-    r.begin(view, 0.0, ((0.0, 1.0, 0.0), (3.0, 3.0, 3.0)))
-    r.sky(view, 17, ("indigo", "nebula_pink"), 1.0)
-    r.finish()
-    w.end_frame()
-    out["sky_plain"] = sky_mean()
     out["nebulae_dramatic"] = len(sky_layout(17, True)["nebulae"])
     out["nebulae_plain"] = len(sky_layout(17)["nebulae"])
 

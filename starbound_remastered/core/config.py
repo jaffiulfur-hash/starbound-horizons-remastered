@@ -273,7 +273,7 @@ class DisplayConfig:
     hd_textures: bool = True  # use the high-resolution texture pack when it is installed
     ray_tracing: bool = False  # sun shadows and reflections on RTX and similar cards (gfx/raytrace.py)
     show_fps: bool = False
-    #: "cinematic" (the default since the cinematic upgrade): vivid painted nebula skies (the real catalogue sky in the Solar
+    #: "cinematic" (the default since the cinematic upgrade): skies like long-exposure photographs of the Milky Way (the real catalogue sky in the Solar
     #: System, brought out like a long exposure), film lens effects and grade, light shafts, and depth of field
     #: and motion blur in cutscenes; "astronomical": the real sky by magnitude, eye adaptation, no lens flare,
     #: restrained bloom. A settings file keeps the style it was saved with.

@@ -15,6 +15,8 @@ All notable changes to Starbound Horizons Remastered. Released versions match `d
   beside the game's OpenGL, and switches itself off if anything goes wrong.
 
 ### Changed
+- **The cinematic sky looks like our own.** Instead of large pink and violet clouds everywhere: dark space crossed by
+  the Milky Way as long exposures show it, with its warm core, dark dust lanes and small nebulae along the band.
 - **The texture pack is much lighter.** Planets and asteroids skip the texture reads that barely show: in a software
   test the planet shader took 63% less time and the rock shader 32% less, for the same picture. The textures come
   into use almost at once and sharpen as they load, uploads no longer make the driver wait, and their sizes fit the

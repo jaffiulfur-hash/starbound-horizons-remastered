@@ -9,15 +9,15 @@ Graphics page: Light shafts, Film grain, Depth of field, Motion blur and Letterb
 
 ## Skies (`gfx/renderer.py`, `gfx/shaders.py` `SKY_FS`)
 
-- **Painted galaxy skies.** `sky_layout(seed, dramatic=True)` gives a seed's sky:
-  - 6 to 8 emission nebulae, 1.45× larger, spread over the whole sky (half of them off the galactic
-    plane);
-  - a band 2.6× brighter.
-
-  The same seed keeps the same galactic pole, centre and first nebulae. Nebulae are drawn 2.2× brighter.
-- **A painted wash over the whole sky** (`u_haze`): faint gas in the scene's two nebula colours, made of
-  broad warped clouds with brighter ridges and dark dust lanes between them. No view of space is empty
-  black.
+- **Our own sky, in a long exposure** (since 1.11; before, large painted nebulae and a coloured wash). `u_real` turns
+  on `milky_way()`: a warm oval bulge, blue-white star clouds fading towards the anticentre with brighter
+  stretches where Cygnus and Carina are, and the Great Rift, dark dust that splits the band and reddens the
+  light behind it. Off the band, space is dark, with many faint stars and barely visible wisps of dust.
+- **Small nebulae along the band.** `sky_layout(seed, dramatic=True)` places 6 to 8: hydrogen pink, mostly
+  towards the centre, and one wide, faint one off the plane, as Orion's is. A scene's two nebula colours only nudge
+  them.
+- Each seed turns its band another way. All lean 15 to 32 degrees from the flight plane with the core on the low side,
+  where the flight camera looks, so most headings show it.
 - **Finer bake:** cube faces of 768 / 1024 / 1536 / 2048 px for Low to Ultra (the plain sky uses 512 /
   1024 / 1024 / 1536).
 - **The real sky in the Solar System and the real star systems.** The catalogue stars are kept exactly. The

@@ -244,12 +244,9 @@ def layout(prog: moderngl.Program) -> tuple:
 
 
 SKY_FACE = {"low": 512, "medium": 1024, "high": 1024, "ultra": 1536}  # baked sky cubemap face size
-#: The cinematic style's painted sky: a finer bake, its nebulae brighter, its band brighter, its wash on, and the
+#: The cinematic style's sky: a finer bake, and the
 #: real sky's diffuse light (in the Solar System) and deep-sky objects brought out like a long exposure.
 CINEMATIC_SKY_FACE = {"low": 768, "medium": 1024, "high": 1536, "ultra": 2048}
-DRAMATIC_NEBULA = 2.2
-DRAMATIC_BAND = 2.6
-DRAMATIC_HAZE = 1.0
 CINEMATIC_REAL_SKY_GAIN = 2.5
 CINEMATIC_DEEP_SKY_GAIN = 12.0
 
@@ -266,37 +263,52 @@ def _perp(v: tuple[float, float, float], rng: random.Random) -> tuple[float, flo
 
 def sky_layout(seed: int, dramatic: bool = False) -> dict[str, Any]:
     """Where the galaxy band, nebulae, far galaxies and the nebulae's young stars sit in a seed's sky.
-    ``dramatic`` (the cinematic style): more and larger nebulae, spread over the whole sky, and a brighter band,
-    so every view of space has some; the same seed keeps the same band and first nebulae."""
+    ``dramatic`` (the cinematic style): our own sky's look in a long exposure, a bright band with small nebulae
+    along it, placed where the cameras look."""
     rng = random.Random(seed * 7919 + 0x5C1E5)
     pole = _unit(rng)
     centre = _perp(pole, rng)
+    real = random.Random(seed * 31337 + 0xD7A3A)
+    if dramatic:
+        # The cameras look along the flight plane and a little down: a band leaning 15 to 32 degrees from it, its
+        # core on the low side, crosses the view on most headings.
+        lean, turn, off = math.radians(real.uniform(15, 32)), real.uniform(-math.pi, math.pi), real.gauss(0.0, 0.3)
+        low = (math.cos(turn) * math.cos(lean), -math.sin(lean), math.sin(turn) * math.cos(lean))
+        pole = (math.cos(turn) * math.sin(lean), math.cos(lean), math.sin(turn) * math.sin(lean))
+        across = meshes._cross(pole, low)
+        centre = meshes._norm(tuple(a * math.cos(off) + b * math.sin(off) for a, b in zip(low, across)))
     side = meshes._cross(pole, centre)
     nebulae = []
     hot = []
-    count = rng.choice((2, 3, 3, 4))
-    extra = random.Random(seed * 31337 + 0xD7A3A)
+
+    def towards(lon: float, lat: float) -> tuple[float, float, float]:
+        return meshes._norm(tuple(centre[k] * math.cos(lon) * math.cos(lat) + side[k] * math.sin(lon) * math.cos(lat)
+                                  + pole[k] * math.sin(lat) for k in range(3)))  # type: ignore[arg-type]
+
+    # Emission nebulae are star-forming regions: near the galactic plane.
+    for i in range(rng.choice((2, 3, 3, 4))):
+        d = towards(rng.uniform(-math.pi, math.pi), rng.gauss(0.0, 0.12))
+        radius = rng.uniform(0.18, 0.42) if i else rng.uniform(0.35, 0.6)
+        nebulae.append((d, radius, (rng.random(), rng.uniform(0.2, 1.0), rng.uniform(0.3, 1.0), rng.uniform(0, 40))))
+        for _ in range(rng.randint(1, 3)):
+            off = _perp(d, rng)
+            spread = rng.uniform(0, radius * 0.4)
+            hot.append((meshes._norm(tuple(d[k] + off[k] * spread for k in range(3))),  # type: ignore[arg-type]
+                        rng.uniform(0.004, 0.012)))
     if dramatic:
-        count = extra.randint(6, shaders.SKY_NEBULAE)
-    for i in range(count):
-        # Emission nebulae are star-forming regions: near the galactic plane (in the dramatic sky, every
-        # other one away from it too).
-        lon = rng.uniform(-math.pi, math.pi) if i < 4 else extra.uniform(-math.pi, math.pi)
-        lat = rng.gauss(0.0, 0.12) if i < 4 else extra.uniform(-0.9, 0.9)
-        if dramatic and i % 2 == 1:
-            lat = extra.uniform(-1.2, 1.2)
-        d = meshes._norm(tuple(centre[k] * math.cos(lon) * math.cos(lat) + side[k] * math.sin(lon) * math.cos(lat)
-                               + pole[k] * math.sin(lat) for k in range(3)))  # type: ignore[arg-type]
-        src = rng if i < 4 else extra
-        radius = src.uniform(0.18, 0.42) if i else src.uniform(0.35, 0.6)
-        if dramatic:
-            radius *= 1.45
-        nebulae.append((d, radius, (src.random(), src.uniform(0.2, 1.0), src.uniform(0.3, 1.0), src.uniform(0, 40))))
-        for _ in range(src.randint(1, 3)):
-            off = _perp(d, src)
-            spread = src.uniform(0, radius * 0.4)
-            star = meshes._norm(tuple(d[k] + off[k] * spread for k in range(3)))  # type: ignore[arg-type]
-            hot.append((star, src.uniform(0.004, 0.012)))
+        # As from Earth: small ones strung along the band, most of them towards the centre (the Lagoon, the Eagle,
+        # Carina), and one wide, faint one off the plane (Orion's).
+        nebulae, hot = [], []
+        for i in range(real.randint(6, shaders.SKY_NEBULAE)):
+            if i:
+                d = towards(real.gauss(0.0, 0.9), real.gauss(0.0, 0.05))
+                radius = real.uniform(0.02, 0.075)
+            else:
+                d = towards(math.pi + real.uniform(-0.6, 0.6), real.choice((-1, 1)) * real.uniform(0.25, 0.4))
+                radius = 0.15
+            nebulae.append((d, radius, (real.uniform(0.35, 1.0), real.uniform(0.2, 0.8), real.uniform(0.3, 1.0),
+                                        real.uniform(0, 40))))
+            hot.append((d, real.uniform(0.002, 0.004)))
     galaxies = []
     wanted = rng.randint(3, shaders.SKY_GALAXIES)
     for _ in range(64):
@@ -309,7 +321,7 @@ def sky_layout(seed: int, dramatic: bool = False) -> dict[str, Any]:
                                                        rng.uniform(0.5, 1.2), 1.0 if rng.random() < 0.6 else 0.0)))
     return {"pole": pole, "centre": centre, "nebulae": nebulae[:shaders.SKY_NEBULAE],
             "galaxies": galaxies[:shaders.SKY_GALAXIES], "hot": hot[:shaders.SKY_HOT_STARS],
-            "band": rng.uniform(0.8, 1.25) * (DRAMATIC_BAND if dramatic else 1.0)}
+            "band": rng.uniform(0.8, 1.25)}
 
 
 def sky_stars(seed: int, layout: dict[str, Any], count: int) -> array:
@@ -948,7 +960,7 @@ class Renderer:
         p = self.sky_prog
         quality = detail(self.config, "star_density")
         layout = sky_layout(seed, dramatic)
-        set_uniform(p, "u_haze", DRAMATIC_HAZE if dramatic else 0.0)
+        set_uniform(p, "u_real", 1.0 if dramatic else 0.0)
         set_uniform(p, "u_tan", (1.0, 1.0))
         set_uniform(p, "u_seed", float(seed % 997) * 0.37)
         set_uniform(p, "u_gal_pole", layout["pole"])
@@ -975,8 +987,7 @@ class Renderer:
         self.star_vbo.write(sky_stars(seed, layout, STAR_COUNT).tobytes())
         set_uniform(p, "u_neb_a", linear(nebula[0], 0.09))
         set_uniform(p, "u_neb_b", linear(nebula[1], 0.06))
-        set_uniform(p, "u_neb_strength", (strength if self.config.quality != "low" else strength * 0.6)
-                    * (DRAMATIC_NEBULA if dramatic else 1.0))
+        set_uniform(p, "u_neb_strength", (strength if self.config.quality != "low" else strength * 0.6))
         for face, (forward, right, up) in enumerate(self._CUBE_FACES):
             set_uniform(p, "u_forward", forward)
             set_uniform(p, "u_right", right)
@@ -990,7 +1001,7 @@ class Renderer:
         self.sky_cube.build_mipmaps()
         self.sky_cube.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
         a, b = linear(nebula[0], 1.0), linear(nebula[1], 1.0)
-        k = min(1.0, strength)
+        k = min(1.0, strength) * (0.25 if dramatic else 1.0)  # little of the hint colours in that sky
         self.space_ambient = (tuple(s + 0.018 * k * c for s, c in zip(SPACE_SKY, a)),  # type: ignore[assignment]
                               tuple(g + 0.010 * k * c for g, c in zip(SPACE_GROUND, b)))
         self.draw_calls += 6
