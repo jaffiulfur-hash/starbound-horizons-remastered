@@ -108,7 +108,7 @@ def test_the_game_uses_only_designed_sounds() -> None:
     root = pathlib.Path(__file__).resolve().parent.parent / "starbound_remastered"
     used = set()
     for path in root.rglob("*.py"):
-        used |= set(re.findall(r'(?:audio\.play|self\.sfx|audio\.loop)\("([a-z_]+)"', path.read_text()))
+        used |= set(re.findall(r'(?:audio\.play|self\.sfx|audio\.loop)\("([a-z_]+)"', path.read_text("utf-8")))
     assert used and used <= set(SOUNDS)
 
 

@@ -35,6 +35,7 @@ jobs:
     env:
       SBH_NO_DIALOGS: "1"
       MESA: 26.3.3
+      GALLIUM_DRIVER: llvmpipe  # not its Direct3D 12 driver, which crashes on the machine's Basic Render Driver
     defaults: {run: {shell: pwsh}}
     steps:
       - uses: actions/checkout@v7

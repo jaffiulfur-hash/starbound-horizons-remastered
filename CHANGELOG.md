@@ -23,6 +23,7 @@ All notable changes to Starbound Horizons Remastered. Released versions match `d
   the target is now.
 - **Sparks, debris and ore** stay beside the ship and rocks in orbit instead of vanishing behind.
 - The physics step in an asteroid field takes about half the time.
+- **A possible crash while drawing menus**: gradients no longer go through a pygame routine that read past its input.
 
 ## 1.10.0 — 2026-12-24
 

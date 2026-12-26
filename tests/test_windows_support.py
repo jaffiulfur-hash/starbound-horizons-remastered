@@ -27,3 +27,12 @@ def test_no_message_box_outside_the_packaged_game() -> None:
 
 def test_a_missing_wgl_function_is_recognised() -> None:
     assert {None, 0, 1, 2, 3, 2 ** (8 * (8 if sys.maxsize > 2 ** 32 else 4)) - 1} == set(WGL_NOT_FOUND)
+
+
+def test_gradients_run_smoothly_from_end_to_end() -> None:
+    from starbound_remastered.ui.canvas import _gradient
+
+    for size, horizontal, end in (((300, 20), True, (299, 0)), ((20, 300), False, (0, 299)), ((1, 1), True, (0, 0))):
+        surf = _gradient(size, (10, 20, 30), 200, 40, horizontal)
+        assert surf.get_size() == size and tuple(surf.get_at((0, 0))) == (10, 20, 30, 200)
+        assert size == (1, 1) or tuple(surf.get_at(end)) == (10, 20, 30, 40)
