@@ -24,6 +24,7 @@ import pygame
 from starbound_remastered import GAME_TITLE, __version__
 from starbound_remastered.audio.manager import AudioManager
 from starbound_remastered.core import gpu
+from starbound_remastered.net.updates import Updater
 from starbound_remastered.core.config import Config, config_path, save_config
 from starbound_remastered.core.input import InputMap, InputState
 from starbound_remastered.core.saves import SaveManager
@@ -107,6 +108,7 @@ class App:
                                   threaded=self.platform.audio.threaded_render, buffer=self.platform.audio.buffer)
         self.saves = SaveManager(data_dir / "saves")
         self.net = None  # the multiplayer Session while connected (net.session), else None
+        self.updates = Updater(data_dir / "updates", __version__)
         self.time = 0.0
         self.touch_active = False  # the shared rules check this; there are no touch controls here
         self._clock: pygame.time.Clock | None = None
@@ -141,6 +143,8 @@ class App:
         self.audio.init()
         self._clock = pygame.time.Clock()
         self._initialized = True
+        if self.config.network.update_link and not self.headless:
+            self.updates.check(self.config.network.update_link)
 
     def _check_gpu(self, used: gpu.Gpu) -> None:
         """Log the graphics card, and keep a notice for the title screen when the PC has a faster one."""

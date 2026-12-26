@@ -3,12 +3,50 @@ passwords. Scenes forward raw events to :meth:`TextField.handle_event` while it 
 
 from __future__ import annotations
 
+import ctypes
+import sys
 from dataclasses import dataclass
 
 import pygame
 
 from starbound_remastered.ui.canvas import Canvas
 from starbound_remastered.ui.theme import UI
+
+
+def clipboard_text() -> str:
+    """The text on the clipboard, or ""."""
+    try:
+        if sys.platform == "win32":
+            return _windows_clipboard()
+        if not pygame.scrap.get_init():
+            pygame.scrap.init()
+        for kind in ("text/plain;charset=utf-8", "UTF8_STRING", pygame.SCRAP_TEXT):
+            if data := pygame.scrap.get(kind):
+                return data.decode("utf-8", "replace").rstrip("\0")
+    except (pygame.error, AttributeError, NotImplementedError, OSError):
+        pass
+    return ""
+
+
+def _windows_clipboard() -> str:
+    user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
+    user32.OpenClipboard.argtypes = (ctypes.c_void_p,)
+    user32.GetClipboardData.argtypes, user32.GetClipboardData.restype = (ctypes.c_uint,), ctypes.c_void_p
+    kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = (ctypes.c_void_p,), ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = (ctypes.c_void_p,)
+    if not user32.OpenClipboard(None):
+        return ""
+    try:
+        handle = user32.GetClipboardData(13)  # CF_UNICODETEXT
+        text = kernel32.GlobalLock(handle) if handle else None
+        if not text:
+            return ""
+        try:
+            return ctypes.wstring_at(text)
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
 
 
 @dataclass
@@ -69,12 +107,9 @@ class TextField:
         return True
 
     def _paste(self) -> None:
-        try:
-            pasted = pygame.scrap.get_text() if pygame.scrap.get_init() else ""
-        except (pygame.error, AttributeError, NotImplementedError):
-            pasted = ""
+        pasted = clipboard_text()
         if pasted:
-            self.handle_event(pygame.event.Event(pygame.TEXTINPUT, text=pasted.replace("\n", " ")))
+            self.handle_event(pygame.event.Event(pygame.TEXTINPUT, text=pasted.strip().replace("\r", "").replace("\n", " ")))
 
     def _word_left(self) -> int:
         i = self.caret

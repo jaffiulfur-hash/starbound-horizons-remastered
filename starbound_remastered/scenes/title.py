@@ -81,7 +81,10 @@ class TitleScene(MenuScene):
         if latest is not None:
             summary = saves.summary(latest)
             hint = f"{summary.location} — {summary.when}" if summary else ""
-        return [
+        self._update_shown = self.app.updates.available
+        update = [Item(f"Update to {self.app.updates.release.version}", self.open_updates,
+                       hint="A new version from your update server", key="update")] if self._update_shown else []
+        return update + [
             Item("Continue", self.continue_game, enabled=latest is not None, hint=hint, key="continue"),
             Item("New Flight", self.new_game, hint="Launch from your home system", key="new"),
             Item("Lunar Frontier", self.new_sol_game,
@@ -146,6 +149,16 @@ class TitleScene(MenuScene):
 
         self.app.scenes.push(SettingsScene(self.app))
 
+    def open_updates(self) -> None:
+        from starbound_remastered.scenes.updates import UpdatesScene
+
+        self.app.scenes.push(UpdatesScene(self.app))
+
+    def update(self, dt: float) -> None:
+        super().update(dt)
+        if self._update_shown != self.app.updates.available:
+            self.refresh_items()
+
     def open_controls(self) -> None:
         from starbound_remastered.scenes.info import ControlsScene
 
@@ -171,9 +184,13 @@ class TitleScene(MenuScene):
         view, focus = self.backdrop.draw(frame.r, self.app.time + 20.0, frame.window.render_size)
         frame.window.cinema_shot(view, focus)
 
+    @property
+    def row_height(self) -> int:
+        return 56 if len(self.menu.items) <= 10 else 50  # with the update on top
+
     def panel_rect(self, c) -> pygame.Rect:  # type: ignore[no-untyped-def]
         w = c.px(self.panel_width)
-        h = c.px(22) + len(self.menu.items) * c.px(56) + c.px(82)
+        h = c.px(22) + len(self.menu.items) * c.px(self.row_height) + c.px(82)
         return pygame.Rect(c.px(110), c.height // 2 - h // 2 + c.px(110), w, h)
 
     def render(self, frame: Any, alpha: float) -> None:
@@ -204,7 +221,7 @@ class TitleScene(MenuScene):
     def _draw_menu_panel(self, c, rect: pygame.Rect) -> None:  # type: ignore[no-untyped-def]
         c.panel(rect, alpha=170, glow=True)
         body = pygame.Rect(rect.x + c.px(14), rect.y + c.px(22), rect.width - c.px(34), rect.height - c.px(82))
-        self.menu.draw(c, body, row_height=56, size=24, time=self.time)
+        self.menu.draw(c, body, row_height=self.row_height, size=24, time=self.time)
         item = self.menu.current
         if item is not None and item.hint:
             c.text(item.hint, (rect.x + c.px(34), rect.bottom - c.px(46)), 16, UI["text_dim"],

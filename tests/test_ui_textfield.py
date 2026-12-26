@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
 import pygame
+import pytest
 
 from starbound_remastered.ui.chat import ChatBox
-from starbound_remastered.ui.textfield import TextField
+from starbound_remastered.ui.textfield import TextField, clipboard_text
 
 
 def key(k: int, mod: int = 0, unicode: str = "") -> pygame.event.Event:
@@ -68,3 +72,16 @@ def test_chat_box_sends_and_ignores_the_opening_key():
     assert box.field.text == "hi all"
     box.handle_event(key(pygame.K_ESCAPE), frame=22)
     assert not box.open and s.said == ["hi all"]
+
+
+def test_pasting(monkeypatch):
+    monkeypatch.setattr("starbound_remastered.ui.textfield.clipboard_text", lambda: "http://a/#b\r\n")
+    f = TextField("link")
+    f.handle_event(key(pygame.K_v, pygame.KMOD_CTRL))
+    assert f.text == "http://a/#b"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows clipboard")
+def test_the_windows_clipboard():
+    subprocess.run("clip", input="from Windows".encode("utf-16"), check=True)
+    assert clipboard_text().strip() == "from Windows"

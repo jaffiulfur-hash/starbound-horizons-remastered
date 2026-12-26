@@ -124,11 +124,14 @@ a card's ray-tracing cores, so a small Vulkan part traces one picture per frame 
 2. `assets/shaders/trace.comp` finds what each pixel sees, traces 4 rays to the sun (its disc: slightly soft shadows) and
    one mirror ray, and writes two RGBA16F images: sunlight and distance; reflected colour.
 3. Vulkan and OpenGL share those images' memory (`VK_KHR_external_memory_*`, `GL_EXT_memory_object_*`).
+   A small test picture is sent this way first. If it doesn't arrive, a driver lacks this, or OpenGL runs on another GPU,
+   the images are copied through main memory instead: slower (about 16 bytes a pixel each way), same picture.
 4. `finish()` draws the queue. `shaders.RAY_TRACED` looks each pixel up, and uses a neighbour at the right distance on
    edges, where MSAA mixes surfaces.
 
-It needs a Vulkan 1.2 driver with `VK_KHR_ray_query` on the GPU OpenGL uses, and the Python package `vulkan`. Otherwise the
-setting shows "Not on this computer" and the log says why. An error while playing switches it off until the next start.
+It needs a Vulkan 1.2 driver with `VK_KHR_ray_query` on any GPU, and the Python package `vulkan`. Otherwise the
+setting shows "Not on this computer" and why. An error while playing first changes sharing to copying; another one switches it off
+until the setting is switched off and on.
 
 Limits: planets, terrain, stars and effects are neither shaded nor mirrored. Reflections show plain vertex colours,
 without the texture pack. A view whose light comes from inside something sets `Renderer.trace_shadows = False` after

@@ -54,6 +54,7 @@ SECTIONS: tuple[tuple[str, str], ...] = (
     ("audio", "Audio"),
     ("gameplay", "Gameplay"),
     ("controls", "Controls"),
+    ("updates", "Updates"),
 )
 SECTION_HINTS = {
     "display": "Window, resolution, frame rate and interface size",
@@ -62,6 +63,7 @@ SECTION_HINTS = {
     "audio": "Master and music volume, effects, and sound in space",
     "gameplay": "How the game behaves",
     "controls": "Rebind keys and see every control",
+    "updates": "New versions from a private update server",
 }
 
 
@@ -107,7 +109,8 @@ class SettingsScene(MenuScene):
         builders: dict[str, Callable[[], list[Item]]] = {
             "display": self.display_items, "graphics": self.graphics_items, "detail": self.detail_items,
             "audio": self.audio_items,
-            "gameplay": self.gameplay_items, "controls": self.controls_items}
+            "gameplay": self.gameplay_items, "controls": self.controls_items,
+            "updates": self.updates_items}
         return builders[section]()
 
     def display_items(self) -> list[Item]:
@@ -490,6 +493,22 @@ class SettingsScene(MenuScene):
         audio = self.app.config.audio
         value = round(getattr(audio, name) * 10 + step) / 10
         setattr(audio, name, max(0.0, min(1.0, value)))
+
+    # Updates ------------------------------------------------------------------------------------------
+    def updates_items(self) -> list[Item]:
+        return [Item("Update server", self.open_updates, value=self.updates_label, key="updates",
+                     hint="Paste its link, look for a new version and install it")]
+
+    def updates_label(self) -> str:
+        updates = self.app.updates
+        if updates.available:
+            return f"{updates.release.version} is out"
+        return "Set" if self.app.config.network.update_link else "None"
+
+    def open_updates(self) -> None:
+        from starbound_remastered.scenes.updates import UpdatesScene
+
+        self.app.scenes.push(UpdatesScene(self.app, self.in_game))
 
     # Controls -----------------------------------------------------------------------------------------
     def open_rebind(self) -> None:

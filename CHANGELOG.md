@@ -2,6 +2,20 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
+## 1.12.0 — 2026-12-26
+
+### Added
+- **A private update server.** `python -m starbound_server.updates` gives your players the newest installer in a folder.
+  They paste your link once, in Settings → Updates; from then on the title screen says when there is a new version, and
+  the game downloads, checks and installs it (Windows). See `docs/updates.md`.
+- **A small Windows update installer**, without the high-resolution textures; installed ones stay.
+
+### Fixed
+- **Ray tracing works on more PCs.** Where Vulkan can't share its picture with OpenGL, or the game's OpenGL runs on another
+  graphics card, the picture is now copied instead (a little slower). Sharing is tested first and dropped if it fails.
+  When ray tracing is still not possible, the setting says why.
+- **Pasting** (Ctrl+V) into text boxes did nothing.
+
 ## 1.11.0 — 2026-12-26
 
 ### Added

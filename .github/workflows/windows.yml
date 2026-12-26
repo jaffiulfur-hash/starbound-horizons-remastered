@@ -114,6 +114,8 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc /Qp "/DVersion=$env:VERSION" packaging\windows\installer.iss
           if ($LASTEXITCODE) { exit 1 }
+          & $iscc /Qp "/DVersion=$env:VERSION" /DUpdate packaging\windows\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem dist -File | Format-Table Name, Length
           if (Get-ChildItem dist -File | Where-Object Length -ge 2GB) { throw "too large for a GitHub release" }
       - uses: actions/upload-artifact@v7
@@ -175,6 +177,24 @@ jobs:
           if (-not $p.WaitForExit(900000)) { $p.Kill(); throw "the smoke test did not finish" }
           Get-Content check/report.json
           if ($p.ExitCode) { throw "smoke: $($p.ExitCode)" }
+      # As the game does it: the update starts while the game still runs, waits for it, and starts the new one.
+      - name: Update it
+        run: |
+          $exe = "$env:RUNNER_TEMP\game\StarboundHorizons.exe"
+          $old = Start-Process $exe -ArgumentList "--data-dir","$env:RUNNER_TEMP\data","--windowed","--size","640x360","--max-frames","100" -PassThru
+          Start-Sleep 3
+          if ($old.HasExited) { throw "the game quit too early to test this" }
+          Set-Content "$env:RUNNER_TEMP\game\_internal\old.txt" "from the old version"
+          $p = Start-Process (Get-Item dist/*-update.exe) -ArgumentList "/SILENT","/NORESTART","/relaunch=1" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "the update did not finish" }
+          if ($p.ExitCode) { throw "update: $($p.ExitCode)" }
+          if (-not $old.HasExited) { throw "it did not wait for the game" }
+          Start-Sleep 3
+          $new = Get-Process StarboundHorizons -ErrorAction SilentlyContinue
+          if (-not $new) { throw "the new version was not started" }
+          $new | Stop-Process -Force
+          if (Test-Path "$env:RUNNER_TEMP\game\_internal\old.txt") { throw "the old libraries are still there" }
+          if (-not (Test-Path "$env:RUNNER_TEMP\game\textures\manifest.json")) { throw "the HD textures are gone" }
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: screenshots, path: "check/*.*"}
