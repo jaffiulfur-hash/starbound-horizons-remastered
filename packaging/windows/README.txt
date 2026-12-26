@@ -1,0 +1,17 @@
+Starbound Horizons Remastered for Windows
+=========================================
+
+Needs 64-bit Windows 10 or later and a graphics card with OpenGL 3.3 and an up-to-date driver.
+
+To play from the zip, unpack the whole folder and run StarboundHorizons.exe. Keep the _internal
+folder beside it.
+
+* "Windows protected your PC": the game isn't signed with a paid certificate. Choose "More info",
+  then "Run anyway".
+* The first start makes the game's sounds and music in the background, so they come in over the first
+  minutes. The story's voices need a one-time download of about 78 MB (from huggingface.co);
+  without it the story is subtitled.
+* On a laptop with two graphics chips, choose the faster one: Settings > System > Display > Graphics,
+  add StarboundHorizons.exe, Options > High performance.
+* Settings, saves and logs are in %APPDATA%\StarboundHorizonsRemastered.
+* Licences are in LICENSES.txt.

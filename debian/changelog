@@ -1,3 +1,16 @@
+starbound-horizons-remastered (1.10.1) unstable; urgency=medium
+
+  * Collisions are worked out relative to each rock's own motion: ships in
+    an asteroid field no longer hit rocks they are clear of, which dragged
+    them back or held them in place.
+  * Fixed a crash on rescue with a rock in the mining laser's line.
+  * Asteroid fields without a depot are a frame of reference; the autopilot
+    no longer rams what it orbits and allows for a heavy hold; bolts, aim,
+    sparks and ore are right at orbital speed.
+  * The game can be built for Windows.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Sat, 26 Dec 2026 12:45:00 +0000
+
 starbound-horizons-remastered (1.10.0) unstable; urgency=medium
 
   * The Cinematic visual style is upgraded and is the default for new

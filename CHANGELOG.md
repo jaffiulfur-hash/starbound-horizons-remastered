@@ -2,7 +2,13 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
-## Unreleased
+## 1.10.1 — 2026-12-26
+
+### Added
+- **The game for Windows** (64-bit Windows 10 or later): an installer and a portable zip, built by GitHub Actions
+  (`packaging/README.md`). On Windows the game now uses the precise reversed-Z depth and can load the
+  high-resolution texture pack, runs its sound and terrain helpers from the packaged game, and shows a message box
+  when it can't start.
 
 ### Fixed
 - **The "lag" around asteroids.** In an asteroid field the ship could hit rocks it was nowhere near: it was dragged

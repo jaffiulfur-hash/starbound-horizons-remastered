@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -71,7 +72,9 @@ class _GL:
 
 
 def _proc_address():  # type: ignore[no-untyped-def]
-    """``name -> address`` for the current context: EGL's or GLX's GetProcAddress."""
+    """``name -> address`` for the current context: WGL's (Windows), EGL's or GLX's GetProcAddress."""
+    if sys.platform == "win32":
+        return _wgl_proc_address()
     try:
         egl = ctypes.CDLL("libEGL.so.1")
         if egl.eglGetCurrentContext():
@@ -84,6 +87,32 @@ def _proc_address():  # type: ignore[no-untyped-def]
         raise OSError("no current OpenGL context")
     return ctypes.cast(gl.glXGetProcAddressARB, ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p))
 
+
+def _wgl_proc_address():  # type: ignore[no-untyped-def]
+    """Windows: ``wglGetProcAddress`` finds only what came after OpenGL 1.1; the rest is exported by
+    ``opengl32.dll`` itself."""
+    from ctypes import wintypes
+
+    gl32 = ctypes.WinDLL("opengl32")
+    gl32.wglGetCurrentContext.restype = ctypes.c_void_p
+    if not gl32.wglGetCurrentContext():
+        raise OSError("no current OpenGL context")
+    gl32.wglGetProcAddress.restype = ctypes.c_void_p
+    gl32.wglGetProcAddress.argtypes = (ctypes.c_char_p,)
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetProcAddress.restype = ctypes.c_void_p
+    kernel32.GetProcAddress.argtypes = (wintypes.HMODULE, ctypes.c_char_p)
+
+    def find(name: bytes) -> int | None:
+        address = gl32.wglGetProcAddress(name)
+        if address in WGL_NOT_FOUND:
+            address = kernel32.GetProcAddress(gl32._handle, name)
+        return address
+    return find
+
+
+#: What drivers return from ``wglGetProcAddress`` for a function they don't have (-1 as an unsigned pointer).
+WGL_NOT_FOUND = (None, 0, 1, 2, 3, ctypes.c_void_p(-1).value)
 
 _gl: _GL | None = None
 

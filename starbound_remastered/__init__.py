@@ -7,7 +7,7 @@ everything you see is new: ``gfx`` (3D renderer), ``ui`` (modern interface) and 
 
 __all__ = ["__version__", "GAME_TITLE", "RULES_ORIGIN"]
 
-__version__ = "1.10.0"
+__version__ = "1.10.1"
 GAME_TITLE = "Starbound Horizons Remastered"
 #: The original release these rules were copied from (saves of that version can be imported).
 RULES_ORIGIN = "starbound-horizons 0.1.0"

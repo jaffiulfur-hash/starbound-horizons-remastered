@@ -16,6 +16,12 @@ from starbound_remastered import GAME_TITLE, __version__  # noqa: E402
 
 log = logging.getLogger("starbound_remastered.main")
 
+WINDOWS_GRAPHICS_HELP = """\
+{title} needs a graphics card and driver with OpenGL 3.3.
+  * Install the newest driver from NVIDIA, AMD or Intel (Windows Update's may leave OpenGL out).
+  * Remote Desktop and virtual machines often have no OpenGL: play on the computer itself.
+"""
+
 GRAPHICS_HELP = """\
 {title} needs OpenGL 3.3 (core profile).
   * Check the driver:   glxinfo -B | grep -i "core profile"
@@ -59,6 +65,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     from starbound_remastered.core.paths import user_data_dir
     from starbound_remastered.gfx.window import GraphicsInitError
     from starbound_remastered.platform import current as current_platform
+    from starbound_remastered.platform.process import show_error
 
     platform = current_platform()
     try:
@@ -115,17 +122,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             os.execv(sys.executable, [sys.executable, "-m", "starbound_remastered.main", *sys.argv[1:]])
         log.exception("Graphics initialisation or rendering failed")
         print(f"{GAME_TITLE}: graphics error: {exc}", file=sys.stderr)
-        print(GRAPHICS_HELP.format(title=GAME_TITLE), file=sys.stderr)
-        if log_path:
-            print(f"Details were written to {log_path}", file=sys.stderr)
+        advice = (WINDOWS_GRAPHICS_HELP if sys.platform == "win32" else GRAPHICS_HELP).format(title=GAME_TITLE)
+        print(advice, file=sys.stderr)
+        details = f"Details were written to {log_path}" if log_path else ""
+        if details:
+            print(details, file=sys.stderr)
         app.shutdown()
+        show_error(GAME_TITLE, f"{exc}\n\n{advice}\n{details}")
         return 1
     except Exception:
         log.exception("Unhandled error")
         print(f"{GAME_TITLE} crashed unexpectedly.", file=sys.stderr)
-        if log_path:
-            print(f"Details were written to {log_path}", file=sys.stderr)
+        details = f"Details were written to {log_path}" if log_path else ""
+        if details:
+            print(details, file=sys.stderr)
         app.shutdown()
+        show_error(GAME_TITLE, f"{GAME_TITLE} crashed unexpectedly.\n\n{details}")
         return 1
     finally:
         shutdown_logging()
