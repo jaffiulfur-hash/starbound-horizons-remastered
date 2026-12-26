@@ -83,5 +83,5 @@ def test_pasting(monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows clipboard")
 def test_the_windows_clipboard():
-    subprocess.run("clip", input="from Windows".encode("utf-16"), check=True)
+    subprocess.run("clip", input=b"from Windows", check=True)
     assert clipboard_text().strip() == "from Windows"
