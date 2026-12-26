@@ -58,6 +58,10 @@ class Menu:
                 self._keep_visible()
                 return
 
+    def row_rect(self, key: str) -> pygame.Rect | None:
+        """Where the item was last drawn."""
+        return next((row for i, row, _, _ in self._rects if self.items[i].key == key), None)
+
     def _skip_disabled(self, step: int) -> None:
         if not self.items:
             return

@@ -1,0 +1,57 @@
+# Ray tracing on Windows with Mesa's software drivers. They can't share memory there, so this tests the copying way.
+name: Ray tracing on Windows
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["starbound_remastered/gfx/raytrace.py", "starbound_remastered/assets/shaders/**", "tests/test_raytrace.py", ".github/workflows/raytracing-windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env: {MESA: 26.3.3, GALLIUM_DRIVER: llvmpipe}
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt"}
+      - run: pip install -q -r requirements-dev.txt
+      - name: Vulkan and OpenGL in software
+        run: |
+          curl.exe -fsSL --retry 3 -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA/mesa3d-$env:MESA-release-msvc.7z"
+          if ($LASTEXITCODE) { exit 1 }
+          7z x mesa.7z -omesa -y | Out-Null
+          curl.exe -fsSL --retry 3 -o vk.zip "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip"
+          if ($LASTEXITCODE) { exit 1 }
+          Expand-Archive vk.zip vk
+          $dir = python -c "import sys; print(sys.base_prefix)"
+          Copy-Item (Get-ChildItem vk -Recurse -Filter vulkan-1.dll | Where-Object FullName -match "x64" | Select-Object -First 1) C:\Windows\System32\
+          Get-ChildItem mesa/x64 | Select-Object Name | Out-String
+          Copy-Item mesa/x64/opengl32.dll, mesa/x64/libgallium_wgl.dll $dir
+          $icd = (Get-ChildItem mesa/x64 -Filter "lvp_icd*.json" | Select-Object -First 1).FullName
+          # Vulkan ignores the driver variables for administrators, as this account is: register it.
+          New-Item -Force HKLM:\SOFTWARE\Khronos\Vulkan\Drivers | Out-Null
+          New-ItemProperty -Force HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Name $icd -PropertyType DWord -Value 0 | Out-Null
+          "$pwd\mesa\x64" >> $env:GITHUB_PATH
+      - name: What is there
+        run: |
+          python -X faulthandler -c "
+          import logging, moderngl, vulkan as vk
+          logging.basicConfig(level=10)
+          c = moderngl.create_standalone_context(); print(c.info['GL_RENDERER'], c.info['GL_VERSION'])
+          print(sorted(e for e in c.extensions if 'memory_object' in e or 'semaphore' in e))
+          i = vk.vkCreateInstance(vk.VkInstanceCreateInfo(pApplicationInfo=vk.VkApplicationInfo(apiVersion=vk.VK_MAKE_VERSION(1, 2, 0))), None)
+          for d in vk.vkEnumeratePhysicalDevices(i):
+              print(vk.vkGetPhysicalDeviceProperties(d).deviceName, sorted(e.extensionName for e in vk.vkEnumerateDeviceExtensionProperties(d, None) if 'external' in e.extensionName or 'ray' in e.extensionName))
+          from starbound_remastered.gfx import raytrace
+          print(raytrace.create(c.extensions), raytrace.unavailable)
+          "
+      - run: |
+          python -X faulthandler -m pytest -q -rs tests/test_raytrace.py | Tee-Object log
+          if ($LASTEXITCODE) { exit 1 }
+          if (Select-String -Quiet "no ray tracing here" log) { throw "ray tracing was not tested" }

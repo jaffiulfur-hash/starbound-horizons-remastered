@@ -98,6 +98,8 @@ helper processes and speaks. The run's **windows-game** artifact holds:
 
 - `StarboundHorizonsRemastered-<version>-windows-setup.exe`, the installer (for the current user, no administrator
   rights);
+- `StarboundHorizonsRemastered-<version>-windows-update.exe`, the small installer for updates, without the
+  high-resolution textures (installed ones stay): the one to put on a private update server (`docs/updates.md`);
 - `StarboundHorizonsRemastered-<version>-windows.zip`, the same game as a folder to unpack anywhere, without the
   high-resolution textures;
 - `StarboundHorizonsRemastered-<version>-windows-hd-textures.zip`, those textures for the zip version (the installer
@@ -114,7 +116,7 @@ pip install -r requirements.txt
 python packaging\windows\bootloader.py
 python -m starbound_remastered.gfx.packgen dist\textures
 pyinstaller --noconfirm packaging/windows/game.spec
-iscc /DVersion=1.11.0 packaging\windows\installer.iss
+iscc /DVersion=1.12.0 packaging\windows\installer.iss
 ```
 
 `bootloader.py` installs PyInstaller with a program file that asks for the fast GPU on PCs with two; it needs Visual

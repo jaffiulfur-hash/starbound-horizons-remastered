@@ -9,6 +9,9 @@ card with ``VK_KHR_ray_query``). The rest of the game stays in OpenGL:
 * those images live in memory both APIs share (``VK_KHR_external_memory``, ``GL_EXT_memory_object``), and the
   mesh and rock shaders read them (``shaders.RAY_TRACED``).
 
+Where that sharing is missing or fails its test (:meth:`RayTracer._try_sharing`), or OpenGL runs on another GPU, the
+images are copied through main memory instead: some milliseconds more a frame, but it works with any driver.
+
 Nothing goes from OpenGL to Vulkan but numbers, so Vulkan never waits for OpenGL. Vulkan writes the images in
 turn (``RING``), so a frame OpenGL is still drawing keeps its own (a fence makes sure). Shadows and reflections use fixed ray
 directions: there is no noise, and so no denoiser.
@@ -58,6 +61,9 @@ GL_LAYOUT_GENERAL_EXT = 0x958D
 
 _uint, _int, _u64, _ptr = ctypes.c_uint, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p
 _uints = ctypes.POINTER(_uint)
+GL_RGBA, GL_FLOAT, GL_HALF_FLOAT = 0x1908, 0x1406, 0x140B
+GL_PIXEL_PACK_BUFFER = 0x88EB
+TEST_COLOUR = (0.25, 0.5, 0.75, 1.0)
 _GL = {
     "glGetUnsignedBytei_vEXT": (_uint, _uint, _ptr),
     "glCreateMemoryObjectsEXT": (_int, _uints),
@@ -125,7 +131,8 @@ class _Image:
     memory: Any
     view: Any
     texture: int
-    memory_object: int
+    memory_object: int  # 0: not shared
+    copy: Any = None  # not shared: the buffer it is copied through
 
 
 class _Vulkan:
@@ -165,20 +172,22 @@ def _gl_functions(names: dict) -> dict[str, Any]:
 
 
 class RayTracer:
-    def __init__(self, extensions: set[str]) -> None:
-        """For the current OpenGL context, on the same GPU."""
+    def __init__(self, extensions: set[str], share: bool = True) -> None:
+        """For the current OpenGL context. ``share``: on its GPU, in shared memory; else any GPU that can, copying."""
         try:
             import vulkan as vk
         except (ImportError, OSError) as error:  # OSError: no Vulkan driver installed
             raise Unavailable(f"Vulkan is not installed ({error})") from error
         self.vk = vk = _Vulkan(vk)
         suffix = "win32" if WINDOWS else "fd"
-        if not {"GL_EXT_memory_object", f"GL_EXT_memory_object_{suffix}"} <= extensions:
+        self.share = share
+        if share and not {"GL_EXT_memory_object", f"GL_EXT_memory_object_{suffix}"} <= extensions:
             raise Unavailable("this OpenGL driver can't share images with Vulkan")
-        self.gl = _gl_functions({**_GL, **_GL_SYNC, _GL_IMPORT[0]: _GL_IMPORT[1]})
-        self.semaphores_shared = {"GL_EXT_semaphore", f"GL_EXT_semaphore_{suffix}"} <= extensions
+        self.gl = _gl_functions({**_GL, **_GL_SYNC, _GL_IMPORT[0]: _GL_IMPORT[1]} if share else _GL_SYNC)
+        self.semaphores_shared = share and {"GL_EXT_semaphore", f"GL_EXT_semaphore_{suffix}"} <= extensions
         if self.semaphores_shared:
             self.gl.update(_gl_functions(_GL_SEMAPHORE))
+        self.step = "starting"  # what it was doing, for the log when that fails
         self.instance = self.device = None
         self.geometry: dict[Any, _Geometry] = {}
         self.images: list[tuple[_Image, _Image]] = []
@@ -191,9 +200,12 @@ class RayTracer:
         self._tlas: tuple[Any, _Buffer, _Buffer, int] | None = None
         try:
             self._open(suffix)
+            if share:
+                self.step = "sharing memory with OpenGL"
+                self._try_sharing()
         except vk.VkError as error:
             self.release()
-            raise Unavailable(f"Vulkan: {type(error).__name__}") from error
+            raise Unavailable(f"Vulkan failed while {self.step} ({type(error).__name__})") from error
         except Exception:
             self.release()
             raise
@@ -201,15 +213,20 @@ class RayTracer:
     # Setting up ----------------------------------------------------------------------------------------------
     def _open(self, suffix: str) -> None:
         vk = self.vk
+        self.step = "starting its driver"
         app = vk.VkApplicationInfo(pApplicationName="Starbound Horizons Remastered", apiVersion=vk.VK_MAKE_VERSION(1, 2, 0))
         self.instance = vk.vkCreateInstance(vk.VkInstanceCreateInfo(pApplicationInfo=app), None)
-        needed = ["VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations",
-                  f"VK_KHR_external_memory_{suffix}"]
+        needed = ["VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"]
+        if self.share:
+            needed.append(f"VK_KHR_external_memory_{suffix}")
         if self.semaphores_shared:
             needed.append(f"VK_KHR_external_semaphore_{suffix}")
-        self.physical = self._same_gpu(needed)
+        self.step = "looking for the graphics card"
+        self.physical = self._same_gpu(needed) if self.share else self._any_gpu(needed)
+        self.name = vk.vkGetPhysicalDeviceProperties(self.physical).deviceName
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(self.physical)
         family = next(i for i, f in enumerate(families) if f.queueFlags & vk.VK_QUEUE_COMPUTE_BIT)
+        self.step = "opening the graphics card"
         query = vk.VkPhysicalDeviceRayQueryFeaturesKHR(rayQuery=1)
         accel = vk.VkPhysicalDeviceAccelerationStructureFeaturesKHR(accelerationStructure=1, pNext=query)
         address = vk.VkPhysicalDeviceVulkan12Features(bufferDeviceAddress=1, pNext=accel)
@@ -218,8 +235,9 @@ class RayTracer:
             ppEnabledExtensionNames=needed), None)
         self.queue = vk.vkGetDeviceQueue(self.device, family, 0)
         names = ["vkCreateAccelerationStructureKHR", "vkDestroyAccelerationStructureKHR",
-                 "vkGetAccelerationStructureBuildSizesKHR", "vkCmdBuildAccelerationStructuresKHR",
-                 "vkGetMemoryWin32HandleKHR" if WINDOWS else "vkGetMemoryFdKHR"]
+                 "vkGetAccelerationStructureBuildSizesKHR", "vkCmdBuildAccelerationStructuresKHR"]
+        if self.share:
+            names.append("vkGetMemoryWin32HandleKHR" if WINDOWS else "vkGetMemoryFdKHR")
         if self.semaphores_shared:
             names.append("vkGetSemaphoreWin32HandleKHR" if WINDOWS else "vkGetSemaphoreFdKHR")
         self.ext = {n: vk.vkGetDeviceProcAddr(self.device, n) for n in names}
@@ -232,7 +250,9 @@ class RayTracer:
         self.commands = vk.vkAllocateCommandBuffers(self.device, vk.VkCommandBufferAllocateInfo(
             commandPool=self.pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1))[0]
         self.fence = vk.vkCreateFence(self.device, vk.VkFenceCreateInfo(), None)
+        self.step = "compiling the shader"
         self._pipeline()
+        self.step = "making buffers"
         storage = vk.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
         build = vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
         self.records = self._buffer(MAX_INSTANCES * INSTANCE_BYTES, storage)
@@ -243,16 +263,66 @@ class RayTracer:
         vk = self.vk
         uuid = (ctypes.c_ubyte * 16)()
         self.gl["glGetUnsignedBytei_vEXT"](GL_DEVICE_UUID_EXT, 0, uuid)
+        seen = []
         for device in vk.vkEnumeratePhysicalDevices(self.instance):
             ids = vk.VkPhysicalDeviceIDProperties()
             vk.vkGetPhysicalDeviceProperties2(device, vk.VkPhysicalDeviceProperties2(pNext=ids))
+            seen.append(vk.vkGetPhysicalDeviceProperties(device).deviceName)
             if bytes(ids.deviceUUID) != bytes(uuid):
                 continue
             have = {e.extensionName for e in vk.vkEnumerateDeviceExtensionProperties(device, None)}
-            if not set(needed) <= have:
-                raise Unavailable("this graphics card or its driver has no ray tracing")
+            missing = sorted(set(needed) - have)
+            if missing:
+                log.info("%s lacks %s", seen[-1], ", ".join(missing))
+                raise Unavailable(f"{seen[-1]} or its driver has no ray tracing")
             return device
-        raise Unavailable("Vulkan doesn't see the graphics card OpenGL uses")
+        log.info("Vulkan devices: %s; OpenGL's id: %s", seen, bytes(uuid).hex())
+        raise Unavailable(f"Vulkan sees {', '.join(seen) or 'no card'}, but not the card the game runs on")
+
+    def _any_gpu(self, needed: list[str]) -> Any:
+        """The best Vulkan device that can trace rays: a discrete one if there is one."""
+        vk = self.vk
+        seen, able = [], []
+        for device in vk.vkEnumeratePhysicalDevices(self.instance):
+            props = vk.vkGetPhysicalDeviceProperties(device)
+            have = {e.extensionName for e in vk.vkEnumerateDeviceExtensionProperties(device, None)}
+            missing = sorted(set(needed) - have)
+            seen.append(f"{props.deviceName} (lacks {', '.join(missing)})" if missing else props.deviceName)
+            if not missing:
+                able.append((props.deviceType != vk.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, len(able), device))
+        log.info("Vulkan devices: %s", "; ".join(seen) or "none")
+        if not able:
+            raise Unavailable("no graphics card here has ray tracing, or its driver is too old")
+        return min(able, key=lambda a: a[:2])[2]
+
+    def _try_sharing(self) -> None:
+        """Fill a small image in Vulkan and read it back in OpenGL."""
+        vk, g = self.vk, gltex.gl()
+        size = (16, 16)
+        image = self._image(size)
+        try:
+            if self.semaphores_shared:
+                self.semaphores.append(self._semaphore())
+            cmd = self._begin()
+            self._to_general(cmd, [image], vk.VK_PIPELINE_STAGE_TRANSFER_BIT, vk.VK_ACCESS_TRANSFER_WRITE_BIT)
+            vk.vkCmdClearColorImage(cmd, image.image, vk.VK_IMAGE_LAYOUT_GENERAL, vk.VkClearColorValue(float32=TEST_COLOUR), 1,
+                                    [self._range()])
+            self._barrier(cmd, (vk.VK_PIPELINE_STAGE_TRANSFER_BIT, vk.VK_ACCESS_TRANSFER_WRITE_BIT),
+                          (vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_ACCESS_MEMORY_READ_BIT))
+            self._submit(self.semaphores[0][0] if self.semaphores else None)
+            if self.semaphores:
+                self._gl_wait(self.semaphores[0][1], [image])
+            pixels = np.zeros((*size, 4), "f4")
+            g.glActiveTexture(gltex.GL_TEXTURE0 + gltex.UPLOAD_UNIT)
+            g.glBindTexture(GL_TEXTURE_2D, image.texture)
+            g.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0)
+            g.glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_FLOAT, pixels.ctypes.data)
+            error = g.glGetError()
+            if error or not np.allclose(pixels, TEST_COLOUR, atol=0.01):
+                raise Unavailable(f"the shared image didn't arrive (error 0x{error:x}, {pixels[0, 0].tolist()})")
+        finally:
+            self._free_image(image)
+            self._free_images()
 
     def _pipeline(self) -> None:
         vk, stage = self.vk, self.vk.VK_SHADER_STAGE_COMPUTE_BIT
@@ -284,7 +354,8 @@ class RayTracer:
                     return i
         raise Unavailable("no suitable Vulkan memory")
 
-    def _buffer(self, size: int, usage: int, data: bytes | None = None, host: bool = True) -> _Buffer:
+    def _buffer(self, size: int, usage: int, data: bytes | None = None, host: bool = True,
+                read_back: bool = False) -> _Buffer:
         vk = self.vk
         size = max(size, 16)
         handle = vk.vkCreateBuffer(self.device, vk.VkBufferCreateInfo(
@@ -294,6 +365,8 @@ class RayTracer:
         local = vk.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
         visible = vk.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
         kind = self._memory_type(need.memoryTypeBits, *((local | visible, visible) if host else (local,)))
+        if read_back:  # cached memory: reading the other kind is very slow
+            kind = self._memory_type(need.memoryTypeBits, visible | vk.VK_MEMORY_PROPERTY_HOST_CACHED_BIT, visible)
         flags = vk.VkMemoryAllocateFlagsInfo(flags=MEMORY_ADDRESS)
         memory = vk.vkAllocateMemory(self.device, vk.VkMemoryAllocateInfo(
             pNext=flags, allocationSize=need.size, memoryTypeIndex=kind), None)
@@ -318,15 +391,17 @@ class RayTracer:
         self.vk.vkFreeMemory(self.device, buffer.memory, None)
 
     def _image(self, size: tuple[int, int]) -> _Image:
-        """An RGBA16F image Vulkan writes and OpenGL samples, in the same memory."""
+        """An RGBA16F image Vulkan writes and OpenGL samples, in the same memory if they share."""
         vk, g, gl = self.vk, gltex.gl(), self.gl
+        if not self.share:
+            return self._copied_image(size)
         kind = vk.VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT if WINDOWS else \
             vk.VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT
         image = vk.vkCreateImage(self.device, vk.VkImageCreateInfo(
             pNext=vk.VkExternalMemoryImageCreateInfo(handleTypes=kind), imageType=vk.VK_IMAGE_TYPE_2D,
             format=vk.VK_FORMAT_R16G16B16A16_SFLOAT, extent=vk.VkExtent3D(size[0], size[1], 1), mipLevels=1,
             arrayLayers=1, samples=vk.VK_SAMPLE_COUNT_1_BIT, tiling=vk.VK_IMAGE_TILING_OPTIMAL,
-            usage=vk.VK_IMAGE_USAGE_STORAGE_BIT | vk.VK_IMAGE_USAGE_SAMPLED_BIT,
+            usage=vk.VK_IMAGE_USAGE_STORAGE_BIT | vk.VK_IMAGE_USAGE_SAMPLED_BIT | vk.VK_IMAGE_USAGE_TRANSFER_DST_BIT,
             sharingMode=vk.VK_SHARING_MODE_EXCLUSIVE, initialLayout=vk.VK_IMAGE_LAYOUT_UNDEFINED), None)
         need = vk.vkGetImageMemoryRequirements(self.device, image)
         dedicated = vk.VkMemoryDedicatedAllocateInfo(image=image)
@@ -363,13 +438,54 @@ class RayTracer:
             raise Unavailable(f"OpenGL refused the shared image (error 0x{error:x})")
         return out
 
+    def _copied_image(self, size: tuple[int, int]) -> _Image:
+        vk, g = self.vk, gltex.gl()
+        image = vk.vkCreateImage(self.device, vk.VkImageCreateInfo(
+            imageType=vk.VK_IMAGE_TYPE_2D, format=vk.VK_FORMAT_R16G16B16A16_SFLOAT,
+            extent=vk.VkExtent3D(size[0], size[1], 1), mipLevels=1, arrayLayers=1, samples=vk.VK_SAMPLE_COUNT_1_BIT,
+            tiling=vk.VK_IMAGE_TILING_OPTIMAL, usage=vk.VK_IMAGE_USAGE_STORAGE_BIT | vk.VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+            sharingMode=vk.VK_SHARING_MODE_EXCLUSIVE, initialLayout=vk.VK_IMAGE_LAYOUT_UNDEFINED), None)
+        need = vk.vkGetImageMemoryRequirements(self.device, image)
+        memory = vk.vkAllocateMemory(self.device, vk.VkMemoryAllocateInfo(
+            allocationSize=need.size,
+            memoryTypeIndex=self._memory_type(need.memoryTypeBits, vk.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)), None)
+        vk.vkBindImageMemory(self.device, image, memory, 0)
+        view = vk.vkCreateImageView(self.device, vk.VkImageViewCreateInfo(
+            image=image, viewType=vk.VK_IMAGE_VIEW_TYPE_2D, format=vk.VK_FORMAT_R16G16B16A16_SFLOAT,
+            subresourceRange=self._range()), None)
+        tex = _uint(0)
+        g.glGenTextures(1, ctypes.byref(tex))
+        g.glActiveTexture(gltex.GL_TEXTURE0 + gltex.UPLOAD_UNIT)
+        g.glBindTexture(GL_TEXTURE_2D, tex)
+        g.glBindBuffer(gltex.GL_PIXEL_UNPACK_BUFFER, 0)
+        g.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, size[0], size[1], 0, GL_RGBA, GL_HALF_FLOAT, None)
+        for name, value in ((gltex.GL_TEXTURE_MIN_FILTER, GL_NEAREST), (gltex.GL_TEXTURE_MAG_FILTER, GL_NEAREST),
+                            (gltex.GL_TEXTURE_MAX_LEVEL, 0)):
+            g.glTexParameteri(GL_TEXTURE_2D, name, value)
+        return _Image(image, memory, view, tex.value, 0, self._buffer(
+            size[0] * size[1] * 8, vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT, read_back=True))
+
+    def _upload(self, image: _Image) -> None:
+        """The traced picture, copied to main memory by the GPU, into OpenGL's texture."""
+        g, ffi = gltex.gl(), self.vk.ffi
+        g.glActiveTexture(gltex.GL_TEXTURE0 + gltex.UPLOAD_UNIT)
+        g.glBindTexture(GL_TEXTURE_2D, image.texture)
+        g.glBindBuffer(gltex.GL_PIXEL_UNPACK_BUFFER, 0)
+        g.glPixelStorei(gltex.GL_UNPACK_ALIGNMENT, 4)
+        g.glPixelStorei(gltex.GL_UNPACK_ROW_LENGTH, 0)
+        g.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, *self.size, GL_RGBA, GL_HALF_FLOAT,
+                          int(ffi.cast("uintptr_t", ffi.from_buffer(image.copy.mapped))))
+
     def _handle(self, value: Any) -> int:
         """A Windows HANDLE from the bindings, as a number."""
         return value if isinstance(value, int) else int(self.vk.ffi.cast("uintptr_t", value))
 
     def _free_image(self, image: _Image) -> None:
         gltex.gl().glDeleteTextures(1, ctypes.byref(_uint(image.texture)))
-        self.gl["glDeleteMemoryObjectsEXT"](1, ctypes.byref(_uint(image.memory_object)))
+        if image.memory_object:
+            self.gl["glDeleteMemoryObjectsEXT"](1, ctypes.byref(_uint(image.memory_object)))
+        if image.copy is not None:
+            self._free(image.copy)
         self.vk.vkDestroyImageView(self.device, image.view, None)
         self.vk.vkDestroyImage(self.device, image.image, None)
         self.vk.vkFreeMemory(self.device, image.memory, None)
@@ -417,6 +533,21 @@ class RayTracer:
         vk = self.vk
         vk.vkCmdPipelineBarrier(cmd, src[0], dst[0], 0, 1, [vk.VkMemoryBarrier(
             srcAccessMask=src[1], dstAccessMask=dst[1])], 0, None, 0, None)
+
+    def _to_general(self, cmd: Any, images: Any, stage: int, access: int) -> None:
+        """Ready the images (whatever they held is dropped) to be written."""
+        vk = self.vk
+        vk.vkCmdPipelineBarrier(cmd, vk.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, stage, 0, 0, None, 0, None, len(images), [
+            vk.VkImageMemoryBarrier(srcAccessMask=0, dstAccessMask=access,
+                                    oldLayout=vk.VK_IMAGE_LAYOUT_UNDEFINED, newLayout=vk.VK_IMAGE_LAYOUT_GENERAL,
+                                    srcQueueFamilyIndex=vk.VK_QUEUE_FAMILY_IGNORED,
+                                    dstQueueFamilyIndex=vk.VK_QUEUE_FAMILY_IGNORED,
+                                    image=im.image, subresourceRange=self._range()) for im in images])
+
+    def _gl_wait(self, semaphore: int, images: Any) -> None:
+        n = len(images)
+        self.gl["glWaitSemaphoreEXT"](semaphore, 0, None, n, (_uint * n)(*(im.texture for im in images)),
+                                      (_uint * n)(*[GL_LAYOUT_GENERAL_EXT] * n))
 
     def _build(self, cmd: Any, geometry: Any, kind: int, count: int, accel: Any, scratch: int) -> None:
         vk, ffi = self.vk, self.vk.ffi
@@ -565,24 +696,30 @@ class RayTracer:
         self._barrier(cmd, (vk.VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                             vk.VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR),
                       (compute, vk.VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR))
-        vk.vkCmdPipelineBarrier(cmd, vk.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, compute, 0, 0, None, 0, None, 2, [
-            vk.VkImageMemoryBarrier(srcAccessMask=0, dstAccessMask=vk.VK_ACCESS_SHADER_WRITE_BIT,
-                                    oldLayout=vk.VK_IMAGE_LAYOUT_UNDEFINED, newLayout=vk.VK_IMAGE_LAYOUT_GENERAL,
-                                    srcQueueFamilyIndex=vk.VK_QUEUE_FAMILY_IGNORED,
-                                    dstQueueFamilyIndex=vk.VK_QUEUE_FAMILY_IGNORED,
-                                    image=im.image, subresourceRange=self._range()) for im in pair])
+        self._to_general(cmd, pair, compute, vk.VK_ACCESS_SHADER_WRITE_BIT)
         vk.vkCmdBindPipeline(cmd, vk.VK_PIPELINE_BIND_POINT_COMPUTE, self.pipeline)
         vk.vkCmdBindDescriptorSets(cmd, vk.VK_PIPELINE_BIND_POINT_COMPUTE, self.layout, 0, 1, [self.sets[self.turn]], 0, None)
         vk.vkCmdPushConstants(cmd, self.layout, vk.VK_SHADER_STAGE_COMPUTE_BIT, 0, len(camera),
                               vk.ffi.from_buffer(camera))
         vk.vkCmdDispatch(cmd, (size[0] + 7) // 8, (size[1] + 7) // 8, 1)
-        self._barrier(cmd, (compute, vk.VK_ACCESS_SHADER_WRITE_BIT),
-                      (vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_ACCESS_MEMORY_READ_BIT))
+        everything = vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
+        if self.share:
+            self._barrier(cmd, (compute, vk.VK_ACCESS_SHADER_WRITE_BIT), (everything, vk.VK_ACCESS_MEMORY_READ_BIT))
+        else:
+            transfer = vk.VK_PIPELINE_STAGE_TRANSFER_BIT
+            self._barrier(cmd, (compute, vk.VK_ACCESS_SHADER_WRITE_BIT), (transfer, vk.VK_ACCESS_TRANSFER_READ_BIT))
+            for image in pair:
+                vk.vkCmdCopyImageToBuffer(cmd, image.image, vk.VK_IMAGE_LAYOUT_GENERAL, image.copy.handle, 1, [
+                    vk.VkBufferImageCopy(imageSubresource=vk.VkImageSubresourceLayers(vk.VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1),
+                                         imageExtent=vk.VkExtent3D(size[0], size[1], 1))])
+            self._barrier(cmd, (transfer, vk.VK_ACCESS_TRANSFER_WRITE_BIT),
+                          (vk.VK_PIPELINE_STAGE_HOST_BIT, vk.VK_ACCESS_HOST_READ_BIT))
         self._submit(self.semaphores[self.turn][0] if self.semaphores_shared else None)
         if self.semaphores_shared:
-            textures = (_uint * 2)(pair[0].texture, pair[1].texture)
-            layouts = (_uint * 2)(GL_LAYOUT_GENERAL_EXT, GL_LAYOUT_GENERAL_EXT)
-            self.gl["glWaitSemaphoreEXT"](self.semaphores[self.turn][1], 0, None, 2, textures, layouts)
+            self._gl_wait(self.semaphores[self.turn][1], pair)
+        if not self.share:
+            for image in pair:
+                self._upload(image)
         self.bind()
 
     def _wait(self, turn: int) -> None:
@@ -639,19 +776,24 @@ class RayTracer:
             self.instance = None
 
 
-def create(extensions: set[str]) -> RayTracer | None:
+def create(extensions: set[str], share: bool = True) -> RayTracer | None:
+    """A ray tracer for the current OpenGL context: sharing memory with it if that works (and ``share``), else
+    copying. ``None``, with the reason in :data:`unavailable`, where neither can."""
     global unavailable
-    try:
-        if not gltex.available():
-            raise Unavailable("OpenGL's functions can't be reached")
-        tracer = RayTracer(extensions)
-        log.info("Ray tracing on")
-        unavailable = ""
-        return tracer
-    except Unavailable as error:
-        unavailable = str(error)
-    except Exception as error:  # noqa: BLE001 - ray tracing is an extra: never stop the game for it
-        log.exception("Ray tracing could not start")
-        unavailable = f"it could not start ({type(error).__name__})"
+    for sharing in (True, False) if share else (False,):
+        try:
+            if not gltex.available():
+                raise Unavailable("OpenGL's functions can't be reached")
+            tracer = RayTracer(extensions, sharing)
+            log.info("Ray tracing on: %s, %s", tracer.name, "sharing memory with OpenGL" if sharing else "copying to OpenGL")
+            unavailable = ""
+            return tracer
+        except Unavailable as error:
+            unavailable = str(error)
+            log.info("Ray tracing (%s): %s", "sharing" if sharing else "copying", unavailable,
+                     exc_info=error if error.__cause__ is not None else None)
+        except Exception as error:  # noqa: BLE001 - ray tracing is an extra: never stop the game for it
+            log.exception("Ray tracing could not start")
+            unavailable = f"it could not start ({type(error).__name__})"
     log.info("Ray tracing unavailable: %s", unavailable)
     return None

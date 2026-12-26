@@ -323,6 +323,9 @@ floaty arcs on small moons, and short hops with heavy landings on high-gravity w
 `python -m starbound_server` hosts a shared galaxy on port 47610 (standard library only). See
 `docs/server.md` for LAN or VPS hosting, TLS, backups and the protocol.
 
+`python -m starbound_server.updates` is a private update server: it gives your players new versions of the game. See
+`docs/updates.md`.
+
 ## Importing 2D saves
 
 Use **Title → Import 2D Saves**. It lists the original game's save slots and **copies** the one you pick

@@ -361,6 +361,8 @@ class NetworkConfig:
     #: certificate authorities, or ``ca_file`` for a server with its own self-signed certificate).
     tls: str = "off"
     ca_file: str = ""
+    #: The private update server's link, with its key (``net.updates``); empty: the game never looks for updates.
+    update_link: str = ""
 
 
 @dataclass
@@ -473,6 +475,7 @@ _NETWORK_RULES: dict[str, Rule] = {
     "pilot": Rule(str),
     "tls": Rule(str, choices=TLS_MODES),
     "ca_file": Rule(str),
+    "update_link": Rule(str),
 }
 
 
