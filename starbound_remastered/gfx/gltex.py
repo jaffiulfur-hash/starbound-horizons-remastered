@@ -56,6 +56,7 @@ _SIGNATURES: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "glPixelStorei": (None, (ctypes.c_uint, ctypes.c_int)),
     "glGetIntegerv": (None, (ctypes.c_uint, ctypes.POINTER(ctypes.c_int))),
     "glGetError": (ctypes.c_uint, ()),
+    "glFinish": (None, ()),
     "glCompressedTexImage3D": (None, (ctypes.c_uint, ctypes.c_int, ctypes.c_uint, ctypes.c_int, ctypes.c_int,
                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p)),
     "glCompressedTexSubImage3D": (None, (ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,

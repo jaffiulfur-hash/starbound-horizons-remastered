@@ -15,5 +15,7 @@ its textures folder is beside StarboundHorizons.exe. (The installer has them alr
 * On a laptop with two graphics chips the game asks for the faster one. Settings > Graphics in the game
   shows which it got. To choose yourself, in Windows: Settings > System > Display > Graphics,
   add StarboundHorizons.exe, Options > High performance.
+* Ray tracing (real sun shadows and reflections) is in Settings > Graphics, off at first. It needs an
+  NVIDIA RTX or similar card and a current driver; elsewhere the setting says "Not on this computer".
 * Settings, saves and logs are in %APPDATA%\StarboundHorizonsRemastered.
 * Licences are in LICENSES.txt.

@@ -27,7 +27,7 @@ import numpy as np
 from starbound_remastered.core import gpu
 from starbound_remastered.core.config import detail
 from starbound_remastered.core.rng import rng_for
-from starbound_remastered.gfx import depth, mathx, meshes, shaders, starfx, texpack
+from starbound_remastered.gfx import depth, mathx, meshes, raytrace, shaders, starfx, texpack
 from starbound_remastered.gfx.bake import Bakery
 from starbound_remastered.gfx.planetmaps import PlanetAtlas
 from starbound_remastered.gfx.camera import FrameView
@@ -87,6 +87,12 @@ def set_uniform(prog: moderngl.Program, name: str, value: Any) -> None:
 
 def mat3_bytes(m: mathx.Mat4) -> bytes:
     return array("f", (m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10])).tobytes()
+
+
+def rock_matrix(x: float, y: float, z: float, size: float, yaw: float, tilt: float) -> mathx.Mat4:
+    """The placement ``shaders.ROCK_VS`` gives a rock, as a matrix."""
+    cy, sy, ct, st = math.cos(yaw) * size, math.sin(yaw) * size, math.cos(tilt), math.sin(tilt)
+    return (cy, 0.0, -sy, 0.0, sy * st, ct * size, cy * st, 0.0, sy * ct, -st * size, cy * ct, 0.0, x, y, z, 1.0)
 
 
 class LRU(OrderedDict):
@@ -209,6 +215,10 @@ class GpuMesh:
         for name, prog in programs.items():
             self.vaos[name] = ctx.vertex_array(prog, [(self.vbo, *layout(prog))], index_buffer=self.ibo,
                                                index_element_size=4)
+
+    def geometry(self) -> tuple[bytes, bytes]:
+        """The vertices and indices (for ray tracing, which keeps its own copy)."""
+        return self.vbo.read(), self.ibo.read()
 
     def render(self, program: str = "mesh") -> None:
         self.vaos[program].render(moderngl.TRIANGLES, vertices=self.count)
@@ -365,10 +375,21 @@ class Renderer:
         self.lit_programs = (self.mesh_prog, self.rock_prog, self.planet_prog, self.terrain_prog)
 
         self.models: dict[Any, GpuMesh] = {}
-        self.dynamic_models = LRU(48, lambda m: m.release())
+        self.dynamic_models = LRU(48, self._drop_mesh)
         sphere = meshes.uv_sphere(48, 96)
         self.sphere = GpuMesh(ctx, sphere, {"planet": self.planet_prog, "atmo": self.atmo_prog,
                                             "star": self.star_prog, "mesh": self.mesh_prog})
+        self.raytracer: raytrace.RayTracer | None = None
+        self._raytrace_failed = False
+        self._tracing = False  # this frame's models are queued, to be traced and drawn by finish()
+        self._model_queue: list[tuple] = []
+        self._light = DEEP_SPACE_LIGHT
+        self._ambient = (SPACE_SKY, SPACE_GROUND)
+        self.trace_shadows = True  # for this frame: False where the light isn't outside (see begin)
+        for p in (self.mesh_prog, self.rock_prog):
+            set_uniform(p, "u_rt", 0.0)
+            set_uniform(p, "u_rt_light", raytrace.UNITS[0])
+            set_uniform(p, "u_rt_reflect", raytrace.UNITS[1])
         self.rocks = []
         for v in range(ROCK_VARIANTS):
             data = meshes.asteroid(1000 + v * 7919, detail=3)
@@ -475,7 +496,13 @@ class Renderer:
             set_uniform(self.planet_prog, name, unit)
 
     # Lifetime ------------------------------------------------------------------------------------------
+    def _drop_mesh(self, mesh: GpuMesh) -> None:
+        if self.raytracer is not None:
+            self.raytracer.forget(mesh)
+        mesh.release()
+
     def release(self) -> None:
+        self._stop_raytracing()
         for extra in self.extras:
             extra.release()
         self.extras = []
@@ -546,6 +573,10 @@ class Renderer:
             sky = self.space_ambient[0]
         if ground is None:
             ground = self.space_ambient[1]
+        self._draw_queue()  # normally empty: finish() drew it
+        self._tracing = self._raytracing_on()
+        self._ambient = (sky, ground)
+        self.trace_shadows = True
         self.view = view
         self.planet_maps.quality = detail(self.config, "texture_quality")
         self.time = time
@@ -589,6 +620,7 @@ class Renderer:
         self.ctx.disable(moderngl.BLEND)
 
     def set_light(self, direction: tuple[float, float, float], color: tuple[float, float, float]) -> None:
+        self._light = (direction, color)
         for p in (*self.lit_programs, self.atmo_prog, self.disc_prog):
             set_uniform(p, "u_light_dir", direction)
             set_uniform(p, "u_light_color", color)
@@ -596,6 +628,9 @@ class Renderer:
     def finish(self) -> None:
         """Draw everything deferred (transparent and additive passes), in order."""
         ctx = self.ctx
+        traced = self._tracing and self._trace()
+        self._draw_queue()
+        self._tracing = False
         ctx.disable(moderngl.CULL_FACE)
         ctx.enable(moderngl.BLEND | moderngl.DEPTH_TEST)
         fbo = ctx.fbo
@@ -604,10 +639,81 @@ class Renderer:
             draw()
         self._deferred = []
         self.flush_rocks()
+        if traced:
+            self._set_traced(0.0)
         self._flush_fx()
         fbo.depth_mask = True
         self._flush_soft()
         ctx.disable(moderngl.BLEND | moderngl.DEPTH_TEST | moderngl.CULL_FACE)
+
+    # Ray tracing ------------------------------------------------------------------------------------------
+    def _raytracing_on(self) -> bool:
+        if not getattr(self.config, "ray_tracing", False):
+            if self.raytracer is not None:
+                self._stop_raytracing()
+            return False
+        if self.raytracer is None and not self._raytrace_failed:
+            self.raytracer = raytrace.create(self.ctx.extensions)
+            self._raytrace_failed = self.raytracer is None
+        return self.raytracer is not None
+
+    def _stop_raytracing(self) -> None:
+        if self.raytracer is not None:
+            tracer, self.raytracer = self.raytracer, None
+            tracer.release()
+
+    def _set_traced(self, value: float) -> None:
+        for p in (self.mesh_prog, self.rock_prog):
+            set_uniform(p, "u_rt", value)
+
+    def _trace(self) -> bool:
+        """Trace the queued models and rocks. Any failure turns ray tracing off, not the game."""
+        x, y, w, h = self.ctx.viewport
+        if self.view is None or self.raytracer is None or (x, y) != (0, 0):
+            return False
+        items = [raytrace.Instance(mesh, mesh.geometry, matrix, tint, True,
+                                   tuple(c * gain for c in emissive), *light)
+                 for light, (mesh, matrix, tint, emissive, gain, *_) in self._model_queue]
+        for v, inst in enumerate(self._rock_batches):
+            for i in range(0, len(inst), 10):
+                px, py, pz, size, yaw, tilt, _, *color = inst[i:i + 10]
+                items.append(raytrace.Instance(("rock", v), lambda v=v: self._rock_geometry(v),
+                                               rock_matrix(px, py, pz, size, yaw, tilt), tuple(color), False,
+                                               (0.0, 0.0, 0.0), *self._light))
+        if not items:
+            return False
+        try:
+            self.raytracer.trace(self.view, (w, h), items, *self._ambient, self.trace_shadows)
+        except Exception as error:  # noqa: BLE001 - driver errors of every kind
+            log.exception("Ray tracing stopped")
+            raytrace.unavailable = f"it stopped working ({type(error).__name__})"
+            self._raytrace_failed = True
+            try:
+                self._stop_raytracing()
+            except Exception:  # noqa: BLE001
+                log.exception("Ray tracing did not shut down cleanly")
+            return False
+        self._set_traced(1.0)
+        return True
+
+    def _rock_geometry(self, variant: int) -> tuple[bytes, bytes]:
+        vbo, ibo, _ = self.rocks[variant]
+        return vbo.read(), ibo.read()
+
+    def _draw_queue(self) -> None:
+        if not self._model_queue:
+            return
+        queue, self._model_queue = self._model_queue, []
+        self.ctx.enable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
+        self.ctx.disable(moderngl.BLEND)
+        after = current = self._light
+        for light, args in queue:
+            if light != current:
+                self.set_light(*light)
+                current = light
+            self._draw_model(*args)
+        if current != after:
+            self.set_light(*after)
 
     def glow_cloud(self, key: Any, puffs: Any, focus: tuple[float, float], radius: float, gain: float) -> None:
         """A large static set of soft glows, kept on the GPU under ``key``.
@@ -896,6 +1002,15 @@ class Renderer:
               panels: float | None = None) -> None:
         """Draw a mesh. ``panels`` overrides the mesh's hull plating (``meshes.PANELS``): the same station
         model as the Ninefold Bastion, say."""
+        args = (mesh, matrix, tint, emissive, emissive_gain, wear, flash, flash_color,
+                mesh.panels if panels is None else panels)
+        if self._tracing:
+            self._model_queue.append((self._light, args))
+        else:
+            self._draw_model(*args)
+
+    def _draw_model(self, mesh: GpuMesh, matrix: mathx.Mat4, tint: tuple, emissive: tuple, emissive_gain: float,
+                    wear: float, flash: float, flash_color: tuple, panels: float) -> None:
         p = self.mesh_prog
         set_uniform(p, "u_model", mathx.to_bytes(matrix))
         set_uniform(p, "u_tint", tint)
@@ -904,7 +1019,7 @@ class Renderer:
         set_uniform(p, "u_wear", wear)
         set_uniform(p, "u_flash", flash)
         set_uniform(p, "u_flash_color", flash_color)
-        set_uniform(p, "u_panels", mesh.panels if panels is None else panels)
+        set_uniform(p, "u_panels", panels)
         mesh.render("mesh")
         self.draw_calls += 1
         self.triangles += mesh.count // 3

@@ -169,6 +169,9 @@ class SettingsScene(MenuScene):
             Item("HD textures", value=self.hd_textures_label, adjust=lambda _: self.toggle("hd_textures"),
                  enabled=self.hd_textures_installed, key="hd_textures",
                  hint="The high-resolution texture pack: up to 8K hulls on ultra, 4K on high, fitted to the card's memory"),
+            Item("Ray tracing", value=self.ray_tracing_label, adjust=lambda _: self.toggle("ray_tracing"),
+                 key="ray_tracing",
+                 hint="Real sun shadows and reflections on ships, stations and rocks. For NVIDIA RTX and similar cards"),
             Item("Anti-aliasing", value=lambda: f"{d.msaa}× MSAA" if d.msaa else "Off", adjust=self.adjust_msaa,
                  key="msaa", hint="Smooths jagged edges; higher costs more"),
             Item("Render scale", value=lambda: percent(d.render_scale), adjust=self.adjust_render_scale,
@@ -458,6 +461,13 @@ class SettingsScene(MenuScene):
         from starbound_remastered.gfx import texpack
 
         return texpack.find() is not None
+
+    def ray_tracing_label(self) -> str:
+        from starbound_remastered.gfx import raytrace
+
+        if self.display_cfg.ray_tracing and raytrace.unavailable:
+            return "Not on this computer"
+        return on_off(self.display_cfg.ray_tracing)
 
     def hd_textures_label(self) -> str:
         if not self.hd_textures_installed():

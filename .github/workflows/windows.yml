@@ -34,6 +34,21 @@ jobs:
       - run: pip install -r requirements-dev.txt pytest-xdist
       - run: python -m pytest -q -n 4 --dist worksteal
 
+  # Ray tracing on Mesa's software Vulkan and OpenGL (Windows machines here have neither).
+  raytracing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt"}
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 libgl1 mesa-vulkan-drivers libvulkan1 glslang-tools
+          pip install -q -r requirements-dev.txt
+          xvfb-run -a python -m pytest -q -rs tests/test_raytrace.py | tee log
+          if grep -q "no ray tracing here" log; then echo "::error::ray tracing was not tested"; exit 1; fi
+
   # The high-resolution textures: made by the game's own code, drawn in software here, and kept until that code changes.
   textures:
     runs-on: ubuntu-latest
@@ -142,6 +157,18 @@ jobs:
           $sounds = @(Get-ChildItem "$env:RUNNER_TEMP\data\cache\audio\*.pcm").Count
           "$sounds sounds made by the helper process"
           if (-not $sounds) { throw "the sound helper made nothing" }
+      # Ray tracing in the packaged game. With no graphics card it can only report why it is off, but it must get as far
+      # as asking the driver: a missing Python module would be a packaging mistake.
+      - name: Ray tracing falls back
+        run: |
+          python -c "import json, os, pathlib; p = pathlib.Path(os.environ['RUNNER_TEMP'], 'data', 'config.json'); c = json.loads(p.read_text('utf-8')); c['display']['ray_tracing'] = True; p.write_text(json.dumps(c), 'utf-8')"
+          $log = "$env:RUNNER_TEMP\data\logs\starbound.log"
+          $p = Start-Process "$env:RUNNER_TEMP\game\StarboundHorizons.exe" -ArgumentList "--data-dir","$env:RUNNER_TEMP\data","--quick-start","--windowed","--size","640x360","--max-frames","60" -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "the game did not finish" }
+          Select-String "Ray tracing" $log
+          if ($p.ExitCode) { throw "game: $($p.ExitCode)" }
+          if (-not (Select-String -Quiet "Ray tracing" $log)) { throw "ray tracing was never tried" }
+          if (Select-String -Quiet "Ray tracing.*(No module named|could not start)" $log) { throw "see the log" }
       - name: Screens (terrain workers included)
         run: |
           $p = Start-Process "$env:RUNNER_TEMP\game\StarboundHorizons.exe" -ArgumentList "--smoke","--out","$pwd\check","--size","640x360","--only","title","flight","station","sol_earth","sol_moon" -PassThru
@@ -154,7 +181,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main')
-    needs: [test, build]
+    needs: [test, raytracing, build]
     runs-on: ubuntu-latest
     permissions: {contents: write}
     steps:

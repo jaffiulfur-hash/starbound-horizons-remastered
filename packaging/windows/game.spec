@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 from PyInstaller.utils.win32.versioninfo import (
     FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo)
 
@@ -22,7 +22,9 @@ for package in ("piper_tts", "onnxruntime"):
     datas += d
     binaries += b
     hidden += h
-for package in ("pygame", "moderngl", "glcontext", "numpy", "piper-tts", "onnxruntime"):
+hidden += ["vulkan", "_cffi_backend"]  # ray tracing: imported only when it is switched on
+datas += collect_data_files("vulkan")  # its C declarations
+for package in ("pygame", "moderngl", "glcontext", "numpy", "vulkan", "cffi", "piper-tts", "onnxruntime"):
     datas += copy_metadata(package)  # their licences
 
 version = VSVersionInfo(

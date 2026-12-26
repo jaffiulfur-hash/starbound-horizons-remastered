@@ -10,6 +10,10 @@ All notable changes to Starbound Horizons Remastered. Released versions match `d
   title screen says so when Windows still picked the slower one.
 - **The high-resolution texture pack comes with the Windows installer** (and as a second zip for the portable version).
 
+- **Ray tracing** for NVIDIA RTX and other cards that can: ships, stations and rocks cast real sun shadows on each other
+  and mirror each other in metal and gloss. Settings → Graphics → Ray tracing; off at first. It works through Vulkan
+  beside the game's OpenGL, and switches itself off if anything goes wrong.
+
 ### Changed
 - **The texture pack is much lighter.** Planets and asteroids skip the texture reads that barely show: in a software
   test the planet shader took 63% less time and the rock shader 32% less, for the same picture. The textures come

@@ -94,6 +94,8 @@ uniform vec3 u_rim_color;     // cool silhouette light, tinted by the surroundin
 uniform float u_wrap;         // wrapped diffuse: how far light creeps past the terminator
 uniform float u_paint;        // 0..1: broad tonal bands in the diffuse ramp, warm terminator, coloured shade
 
+float g_sun = 1.0;            // how much of the light arrives (ray-traced shadows; see RAY_TRACED)
+
 vec3 shade(vec3 albedo, vec3 n, vec3 p, float metal, float rough, vec3 emissive) {
     vec3 v = normalize(u_eye - p);
     vec3 l = normalize(u_light_dir);
@@ -114,7 +116,7 @@ vec3 shade(vec3 albedo, vec3 n, vec3 p, float metal, float rough, vec3 emissive)
     // Highlights roll off instead of clipping: glints stay bright without burning a hole in the hull.
     spec /= 1.0 + max(spec.r, max(spec.g, spec.b)) * 0.06;
     // Diffuse is wrapped: light creeps a little past the terminator, which softens it.
-    float w = clamp((nl + u_wrap) / (1.0 + u_wrap), 0.0, 1.0);
+    float w = clamp((nl + u_wrap) / (1.0 + u_wrap), 0.0, 1.0) * g_sun;
     vec3 dif = (1.0 - F) * (1.0 - metal) * albedo;
     float up = n.y * 0.5 + 0.5;
     vec3 hemi = mix(u_ground_color, u_sky_color, up);
@@ -126,17 +128,44 @@ vec3 shade(vec3 albedo, vec3 n, vec3 p, float metal, float rough, vec3 emissive)
         w = mix(w, (floor(x) + smoothstep(0.3, 0.7, fract(x))) / 3.0, 0.16 * u_paint);
         dif *= mix(vec3(1.0), vec3(1.12, 0.98, 0.84), w * (1.0 - w) * 2.0 * u_paint);
     }
-    c += (dif * w + spec) * u_light_color;
+    c += (dif * w + spec * g_sun) * u_light_color;
     if (u_rim_color.b > 0.0) {
         // The unlit side picks up the cool colour of the surroundings instead of falling to black...
         c += u_rim_color * 0.22 * (1.0 - w) * u_paint * albedo * (1.0 - metal * 0.6);
         // ...and a soft fresnel band keeps silhouettes readable against dark space, stronger when backlit.
         float fr = smoothstep(0.45, 1.0, 1.0 - ndv);
         float back = clamp(dot(-v, l) * 0.5 + 0.5, 0.0, 1.0);
-        vec3 rim = fr * fr * (u_rim_color * (0.6 + 0.4 * up) + u_light_color * 0.1 * back * back * max(nl + 0.4, 0.0));
+        vec3 rim = fr * fr * (u_rim_color * (0.6 + 0.4 * up) + u_light_color * 0.1 * back * back * max(nl + 0.4, 0.0) * g_sun);
         c += rim * (0.35 + 0.65 * dot(albedo, vec3(0.33)) + metal * 0.3);
     }
     return c;
+}
+"""
+
+# Sun shadows and mirror images from gfx/raytrace.py, one texel per pixel. A pixel on an edge has parts of several
+# surfaces (MSAA) but only one was traced: use the neighbour at this surface's distance, or nothing.
+RAY_TRACED = """
+uniform float u_rt;               // 1 when this frame was ray traced
+uniform sampler2D u_rt_light;     // sunlight, distance from the eye (0 = nothing there)
+uniform sampler2D u_rt_reflect;   // reflected colour, 1 where something is reflected
+vec4 g_mirror = vec4(0.0);
+void ray_traced(vec3 p) {
+    float dist = distance(u_eye, p);
+    float slope = fwidth(dist);
+    if (u_rt < 0.5) return;
+    ivec2 c = ivec2(gl_FragCoord.xy), last = textureSize(u_rt_light, 0) - 1, at = c;
+    vec2 best = texelFetch(u_rt_light, c, 0).rg;
+    if (abs(best.g - dist) > slope + 0.002 * dist) {
+        const ivec2 STEP[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+        for (int i = 0; i < 4; i++) {
+            ivec2 q = clamp(c + STEP[i], ivec2(0), last);
+            vec2 s = texelFetch(u_rt_light, q, 0).rg;
+            if (abs(s.g - dist) < abs(best.g - dist)) { best = s; at = q; }
+        }
+        if (abs(best.g - dist) > slope * 3.0 + 0.01 * dist) return;
+    }
+    g_sun = best.r;
+    g_mirror = texelFetch(u_rt_reflect, at, 0);
 }
 """
 
@@ -196,7 +225,7 @@ vec3 pack_detail(vec3 q, vec3 gx, vec3 gy, vec3 w, float layer, vec3 side, out f
 
 MESH_FS = """
 #version 330 core
-""" + NOISE + LIGHTING + """
+""" + NOISE + LIGHTING + RAY_TRACED + """
 uniform vec3 u_tint;           // multiplies albedo
 uniform vec3 u_emissive_color; // colour of emissive parts (engines, lights)
 uniform float u_emissive_gain;  // engines brighten with thrust
@@ -292,6 +321,7 @@ void main() {
     // Specular anti-aliasing: widen the highlight where the normal changes fast across a pixel.
     vec3 dn = fwidth(n);
     rough = sqrt(min(rough * rough + dot(dn, dn) * 0.5, 1.0));
+    ray_traced(v_pos);
     vec3 c = shade(albedo, n, v_pos, v_mat.x, rough, emissive);
     // Environment glint: metals and gloss pick up the sky/ground gradient and a soft image of the light.
     vec3 v = normalize(u_eye - v_pos);
@@ -304,7 +334,8 @@ void main() {
         vec3 sky = textureLod(u_env_cube, rd, 1.5 + rough * 6.0).rgb;
         env = mix(env, sky * 3.0 + env * 0.5, u_env);
     }
-    env += u_light_color * 0.06 * pow(max(dot(rd, normalize(u_light_dir)), 0.0), 6.0) * u_detail;
+    env += u_light_color * 0.06 * pow(max(dot(rd, normalize(u_light_dir)), 0.0), 6.0) * u_detail * g_sun;
+    env = mix(env, g_mirror.rgb, g_mirror.a * smoothstep(0.8, 0.4, rough));  // a real object is in the way
     c += env * (F0 + (1.0 - F0) * fres) * (1.0 - rough) * (1.0 - rough);
     c += u_flash_color * u_flash;
     f_color = vec4(c, 1.0);
@@ -351,7 +382,7 @@ void main() {
 
 ROCK_FS = """
 #version 330 core
-""" + NOISE + LIGHTING + """
+""" + NOISE + LIGHTING + RAY_TRACED + """
 in vec3 v_pos;
 in vec3 v_normal;
 in vec3 v_color;
@@ -396,6 +427,7 @@ out vec4 f_color;
         vec3 nb = abs(det) * n - grad;
         if (dot(nb, nb) > 1e-12) n = normalize(nb);
     }
+    ray_traced(v_pos);
     f_color = vec4(shade(albedo, n, v_pos, 0.0, 0.88 - speck * 0.4, vec3(0.0)), 1.0);
 }
 """

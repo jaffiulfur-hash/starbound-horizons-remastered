@@ -222,6 +222,7 @@ class HangarView:
             r.planet(profile, pseed, 900.0, (2300.0, -520.0, 420.0), t * 0.01, 0.3)
         # The hangar, lit from above.
         r.set_light(inside_light, (1.7, 1.62, 1.5))
+        r.trace_shadows = False  # that light is the ceiling's: the roof must not block it
         r.set_env(0.45)  # indoors: the nebula only through the open bay
         r.model(r.model_mesh("hangar_structure", structure), mathx.IDENTITY,
                 emissive=(3.0, 2.9, 2.7), emissive_gain=1.0, wear=0.45)

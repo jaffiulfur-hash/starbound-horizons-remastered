@@ -111,5 +111,28 @@ Graphics page also has:
 - vsync and the frame limit;
 - the fullscreen resolution;
 - HD textures.
+- Ray tracing (see below).
 
 The window and display options are on the Display page. Everything is saved in `config.json`.
+
+## Ray tracing
+
+`gfx/raytrace.py`, Settings > Graphics > **Ray tracing** (`DisplayConfig.ray_tracing`, off by default). OpenGL has no way to
+a card's ray-tracing cores, so a small Vulkan part traces one picture per frame and the mesh and rock shaders read it:
+
+1. While it is on, `Renderer.model()` queues its draws. `finish()` hands them and the rocks to `RayTracer.trace()`.
+2. `assets/shaders/trace.comp` finds what each pixel sees, traces 4 rays to the sun (its disc: slightly soft shadows) and
+   one mirror ray, and writes two RGBA16F images: sunlight and distance; reflected colour.
+3. Vulkan and OpenGL share those images' memory (`VK_KHR_external_memory_*`, `GL_EXT_memory_object_*`).
+4. `finish()` draws the queue. `shaders.RAY_TRACED` looks each pixel up, and uses a neighbour at the right distance on
+   edges, where MSAA mixes surfaces.
+
+It needs a Vulkan 1.2 driver with `VK_KHR_ray_query` on the GPU OpenGL uses, and the Python package `vulkan`. Otherwise the
+setting shows "Not on this computer" and the log says why. An error while playing switches it off until the next start.
+
+Limits: planets, terrain, stars and effects are neither shaded nor mirrored. Reflections show plain vertex colours,
+without the texture pack. A view whose light comes from inside something sets `Renderer.trace_shadows = False` after
+`begin()` (the hangar).
+
+After changing `trace.comp`, compile it (the command is at its top; Debian: `glslang-tools`). Mesa's software Vulkan
+(`mesa-vulkan-drivers`) runs `tests/test_raytrace.py` without a graphics card.
