@@ -100,8 +100,9 @@ helper processes and speaks. The run's **windows-game** artifact holds:
   rights);
 - `StarboundHorizonsRemastered-<version>-windows.zip`, the same game as a folder to unpack anywhere.
 
-To release a version, push a tag that matches `__version__`, such as `v1.10.1`: the files go on a draft GitHub release,
-to try on a real computer and then publish.
+To release a version, open **Actions → Windows build → Run workflow** on GitHub, keep the branch on `main`, tick
+**Make a draft release** and run it. The files go on a draft release, to try on a real computer and then publish;
+publishing makes the version's tag. Pushing a tag that matches `__version__`, such as `v1.10.1`, does the same.
 
 To build on a Windows computer (Python 3.13; the installer also needs Inno Setup 6):
 
