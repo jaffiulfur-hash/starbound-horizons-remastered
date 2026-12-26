@@ -179,6 +179,7 @@ class RayTracer:
         self.semaphores_shared = {"GL_EXT_semaphore", f"GL_EXT_semaphore_{suffix}"} <= extensions
         if self.semaphores_shared:
             self.gl.update(_gl_functions(_GL_SEMAPHORE))
+        self.step = "starting"  # what it was doing, for the log when that fails
         self.instance = self.device = None
         self.geometry: dict[Any, _Geometry] = {}
         self.images: list[tuple[_Image, _Image]] = []
@@ -193,7 +194,7 @@ class RayTracer:
             self._open(suffix)
         except vk.VkError as error:
             self.release()
-            raise Unavailable(f"Vulkan: {type(error).__name__}") from error
+            raise Unavailable(f"Vulkan failed while {self.step} ({type(error).__name__})") from error
         except Exception:
             self.release()
             raise
@@ -201,15 +202,18 @@ class RayTracer:
     # Setting up ----------------------------------------------------------------------------------------------
     def _open(self, suffix: str) -> None:
         vk = self.vk
+        self.step = "starting its driver"
         app = vk.VkApplicationInfo(pApplicationName="Starbound Horizons Remastered", apiVersion=vk.VK_MAKE_VERSION(1, 2, 0))
         self.instance = vk.vkCreateInstance(vk.VkInstanceCreateInfo(pApplicationInfo=app), None)
         needed = ["VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations",
                   f"VK_KHR_external_memory_{suffix}"]
         if self.semaphores_shared:
             needed.append(f"VK_KHR_external_semaphore_{suffix}")
+        self.step = "looking for the graphics card"
         self.physical = self._same_gpu(needed)
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(self.physical)
         family = next(i for i, f in enumerate(families) if f.queueFlags & vk.VK_QUEUE_COMPUTE_BIT)
+        self.step = "opening the graphics card"
         query = vk.VkPhysicalDeviceRayQueryFeaturesKHR(rayQuery=1)
         accel = vk.VkPhysicalDeviceAccelerationStructureFeaturesKHR(accelerationStructure=1, pNext=query)
         address = vk.VkPhysicalDeviceVulkan12Features(bufferDeviceAddress=1, pNext=accel)
@@ -232,7 +236,9 @@ class RayTracer:
         self.commands = vk.vkAllocateCommandBuffers(self.device, vk.VkCommandBufferAllocateInfo(
             commandPool=self.pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1))[0]
         self.fence = vk.vkCreateFence(self.device, vk.VkFenceCreateInfo(), None)
+        self.step = "compiling the shader"
         self._pipeline()
+        self.step = "making buffers"
         storage = vk.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
         build = vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
         self.records = self._buffer(MAX_INSTANCES * INSTANCE_BYTES, storage)
@@ -243,16 +249,21 @@ class RayTracer:
         vk = self.vk
         uuid = (ctypes.c_ubyte * 16)()
         self.gl["glGetUnsignedBytei_vEXT"](GL_DEVICE_UUID_EXT, 0, uuid)
+        seen = []
         for device in vk.vkEnumeratePhysicalDevices(self.instance):
             ids = vk.VkPhysicalDeviceIDProperties()
             vk.vkGetPhysicalDeviceProperties2(device, vk.VkPhysicalDeviceProperties2(pNext=ids))
+            seen.append(vk.vkGetPhysicalDeviceProperties(device).deviceName)
             if bytes(ids.deviceUUID) != bytes(uuid):
                 continue
             have = {e.extensionName for e in vk.vkEnumerateDeviceExtensionProperties(device, None)}
-            if not set(needed) <= have:
-                raise Unavailable("this graphics card or its driver has no ray tracing")
+            missing = sorted(set(needed) - have)
+            if missing:
+                log.info("%s lacks %s", seen[-1], ", ".join(missing))
+                raise Unavailable(f"{seen[-1]} or its driver has no ray tracing")
             return device
-        raise Unavailable("Vulkan doesn't see the graphics card OpenGL uses")
+        log.info("Vulkan devices: %s; OpenGL's id: %s", seen, bytes(uuid).hex())
+        raise Unavailable(f"Vulkan sees {', '.join(seen) or 'no card'}, but not the card the game runs on")
 
     def _pipeline(self) -> None:
         vk, stage = self.vk, self.vk.VK_SHADER_STAGE_COMPUTE_BIT
@@ -650,6 +661,8 @@ def create(extensions: set[str]) -> RayTracer | None:
         return tracer
     except Unavailable as error:
         unavailable = str(error)
+        if error.__cause__ is not None:
+            log.info("Ray tracing: %s", unavailable, exc_info=error)
     except Exception as error:  # noqa: BLE001 - ray tracing is an extra: never stop the game for it
         log.exception("Ray tracing could not start")
         unavailable = f"it could not start ({type(error).__name__})"

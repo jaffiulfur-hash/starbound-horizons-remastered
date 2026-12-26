@@ -462,6 +462,12 @@ class SettingsScene(MenuScene):
 
         return texpack.find() is not None
 
+    def ray_tracing_hint(self) -> str:
+        """Why it is off although it was switched on."""
+        from starbound_remastered.gfx import raytrace
+
+        return f"Off: {raytrace.unavailable}" if self.display_cfg.ray_tracing and raytrace.unavailable else ""
+
     def ray_tracing_label(self) -> str:
         from starbound_remastered.gfx import raytrace
 
@@ -552,7 +558,7 @@ class SettingsScene(MenuScene):
         hint = ""
         current = self.items.current if self.focus == "items" else self.menu.current
         if current is not None:
-            hint = current.hint
+            hint = (current.key == "ray_tracing" and self.ray_tracing_hint()) or current.hint
         if hint:
             c.text(hint, (right.x + c.px(20), rect.bottom - c.px(56)), 17, UI["text_dim"],
                    max_width=right.width - c.px(20))

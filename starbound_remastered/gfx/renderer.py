@@ -663,6 +663,8 @@ class Renderer:
         if not getattr(self.config, "ray_tracing", False):
             if self.raytracer is not None:
                 self._stop_raytracing()
+            if self._raytrace_failed:  # switching it on again tries again
+                self._raytrace_failed, raytrace.unavailable = False, ""
             return False
         if self.raytracer is None and not self._raytrace_failed:
             self.raytracer = raytrace.create(self.ctx.extensions)
