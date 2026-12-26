@@ -151,6 +151,14 @@ the game now finds them for you, and the travel rules that made journeys a chore
 - **Docking** reaches 150 m from a station's hull at up to 80 m/s (it was 45 m and 40 m/s); a six-axis depot
   7 km at up to 20 m/s.
 
+## Photo mode, milestones and paint (1.13.0)
+
+- **Photo mode** (F12 or the pause menu): the flight stands still while you move a free camera round your ship, choose
+  the lens, exposure, tilt and focus, and save pictures. Keys: `docs/controls.md`.
+- **Milestones:** 22 long-term goals (systems entered, worlds scanned, missions, mining, fights, the story) with a page in
+  the journal. Each pays credits once; an older save is paid for what it has already done.
+- **Paint shop:** at every station. Ten paint jobs: three come with the ship, milestones unlock the others.
+
 ## Vanecroft Mining Company (the miner update)
 
 Every belt now has **Vanecroft Mining Company depots**, stations built onto asteroids. In the galaxy there is
@@ -190,6 +198,7 @@ Return**. Details: `docs/miner-update.md`.
 | Flight assist on/off | Z | Particle scanner | N |
 | Story jump (to the current objective) | B | Map: next mining site | B (on the map) |
 | Camera zoom | mouse wheel | Fullscreen / diagnostics | F11 / F3 |
+| Photo mode | F12 | | |
 
 On foot, W/A/S/D move (a light touch on a stick walks), Shift sprints and Space jumps.
 

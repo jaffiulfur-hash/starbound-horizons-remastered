@@ -692,33 +692,33 @@ vec3 milky_way(vec3 d, vec3 seedv, float lat, float lon, out float dens, out flo
     float warp = (fbm(d * 2.2 + seedv, 3) - 0.5) * 0.07;
     float b = lat - warp;
     float inner = exp(-lon * lon * 0.9);
-    float along = 0.22 + 0.78 * inner + 0.30 * exp(-pow((lon - 1.35) / 0.28, 2.0))   // Cygnus
+    float along = 0.34 + 0.66 * inner + 0.30 * exp(-pow((lon - 1.35) / 0.28, 2.0))   // Cygnus
                 + 0.22 * exp(-pow((lon + 1.25) / 0.25, 2.0));                          // and Carina
-    float thick = 0.075 + 0.075 * inner;
+    float thick = 0.125 + 0.125 * inner;  // about twice as wide as from Earth: it should fill the view
     float band = exp(-pow(abs(b) / thick, 1.5));
     float glow = exp(-abs(b) / (thick * 2.2)) * 0.22;
-    float bulge = exp(-1.7 * length(vec2(lon / 0.42, b / 0.21)));
+    float bulge = exp(-1.7 * length(vec2(lon / 0.66, b / 0.36)));
     // Star clouds, a little stretched along the plane, down to a fine grain of unresolved stars.
-    vec3 q = d * 6.0 + seedv * 1.3;
+    vec3 q = d * 4.2 + seedv * 1.3;
     float clouds = smoothstep(0.30, 0.72, fbm(q, 5));
-    float knots = smoothstep(0.38, 0.75, fbm(d * 21.0 - seedv, 4));
-    float grain = fbm(d * 110.0 + seedv, 3);
+    float knots = smoothstep(0.38, 0.75, fbm(d * 15.0 - seedv, 4));
+    float grain = fbm(d * 130.0 + seedv, 3);
     float light = (0.25 + 1.0 * clouds + 0.8 * knots * clouds) * (0.65 + 0.7 * grain);
     vec3 col = mix(vec3(0.72, 0.80, 1.0), vec3(1.0, 0.86, 0.68), smoothstep(0.1, 0.9, inner));
     vec3 c = col * (band * light + glow) * along * 0.095;
     c += vec3(1.0, 0.76, 0.48) * bulge * (0.55 + 0.5 * light) * 0.26;
     // Far off the plane: starlight on thin wisps of dust, only just there.
     float wisps = fbm(d * 2.6 + seedv * 0.4 + (fbm(d * 3.7 - seedv, 3) - 0.5) * 1.5, 5);
-    c += vec3(0.62, 0.70, 0.95) * smoothstep(0.42, 0.8, wisps) * 0.006;
+    c += vec3(0.62, 0.70, 0.95) * smoothstep(0.42, 0.8, wisps) * 0.010;
     // The Great Rift: a winding lane just off the middle, strongest from the centre round to Cygnus.
-    vec3 p = d * 4.2 + seedv * 0.7;
+    vec3 p = d * 3.0 + seedv * 0.7;
     vec3 w = vec3(fbm(p, 4), fbm(p + 5.2, 4), fbm(p + 9.7, 4)) - 0.5;
-    float path = b - 0.012 - 0.03 * sin(lon * 2.3 + seedv.x) - w.x * 0.12;
-    float wide = 0.028 + 0.022 * inner;
+    float path = b - 0.012 - 0.03 * sin(lon * 2.3 + seedv.x) - w.x * 0.18;
+    float wide = 0.045 + 0.035 * inner;
     float rift = exp(-pow(path / wide, 2.0));
     float reach = exp(-pow(path / (wide * 2.9), 2.0));
-    float veil = fbm(p * 2.3 + w * 3.0, 5);
-    float thread = ridged(p * 3.1 + w * 4.5, 5);
+    float veil = fbm(p * 2.3 + w * 3.0, 6);
+    float thread = ridged(p * 3.1 + w * 4.5, 6);
     float side = smoothstep(-1.5, -0.5, lon) * (1.0 - smoothstep(1.5, 2.2, lon));
     tau = rift * (0.35 + 2.4 * smoothstep(0.30, 0.62, veil)) * (0.35 + 0.65 * side)
         + reach * (3.2 * smoothstep(0.50, 0.72, veil) + 1.9 * smoothstep(0.50, 0.85, thread)) * (0.4 + 0.6 * side);
@@ -745,7 +745,7 @@ vec3 star_layer(vec3 d, float cells, float keep, float bright, float salt) {
     if (h.x > keep) return vec3(0.0);
     vec3 pos = normalize((cell + 0.2 + 0.6 * hash33(cell + salt + 17.0)) / cells);
     float ang = length(cross(d, pos));
-    float sigma = u_texel * 0.62;
+    float sigma = max(u_texel, 0.00077) * 0.62;  // a finer bake keeps the size of a 2048-texel face's stars
     float lum = bright * pow(h.y, 7.0) + bright * 0.05;
     return star_colour(h.z) * lum * exp(-ang * ang / (2.0 * sigma * sigma));
 }
@@ -833,7 +833,7 @@ void main() {
         if (dot(d, n.xyz) < cos(min(1.5, n.w * 2.2))) continue;
         vec4 mixv = u_neb_mix[i];
         vec3 off = vec3(mixv.w, mixv.w * 1.7, mixv.w * 0.4);
-        float fine = u_real > 0.0 ? 0.3 / n.w : 1.0;  // small nebulae have the same detail as large ones
+        float fine = u_real > 0.0 ? max(0.42 / n.w, 1.8) : 1.0;  // small nebulae have the same detail as large ones
         // Elongated, tilted, with a ragged outline: the radius itself is noisy at two scales.
         vec3 t1 = normalize(cross(n.xyz, abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0)));
         vec3 t2 = cross(n.xyz, t1);
@@ -842,12 +842,13 @@ void main() {
         uv = vec2(cos(pa) * uv.x - sin(pa) * uv.y, sin(pa) * uv.x + cos(pa) * uv.y);
         uv.y /= 0.45 + 0.4 * fract(mixv.w * 0.37);
         float ang = length(uv);
-        float core_size = u_real > 0.0 ? 0.22 : 0.35;
+        float core_size = u_real > 0.0 ? 0.30 : 0.35;
         float edge_n = fbm(d * 5.0 * fine + off, 4) * 0.8 + fbm(d * 17.0 * fine - off, 3) * 0.5;
         float shape = smoothstep(n.w * (0.55 + 0.9 * edge_n), n.w * 0.1, ang);
         if (shape <= 0.0) continue;
         vec3 hcol = mix(vec3(1.0, 0.18, 0.3), u_neb_a * 8.0, 0.25 - 0.17 * u_real);   // H-alpha, nudged to the scene hint
         vec3 ocol = mix(vec3(0.15, 0.85, 0.78), u_neb_b * 10.0, 0.25 - 0.17 * u_real); // O-III
+        if (u_real > 0.0) hcol = mix(hcol, vec3(1.0, 0.42, 0.38), 0.45);  // less of a neon pink
         vec3 rcol = vec3(0.35, 0.5, 1.0);                               // reflection haze
         float dt = 1.0 / float(steps);
         float core = exp(-pow(ang / (n.w * core_size), 2.0));  // ionised, hot centre
@@ -862,11 +863,15 @@ void main() {
             float body = fbm(q * 0.55 + 11.0, 4);
             float rho = shape * max(0.0, body * 1.3 - 0.4 + fil * 0.6 - 0.28);
             rho = rho * rho * 4.0 + shape * pow(fil, 6.0) * 1.6;  // bright thin filaments and fronts
+            if (u_real > 0.0) {  // open gas between the filaments, as in the photographs
+                float gaps = smoothstep(0.34, 0.66, fbm(q * 0.8 + 23.0, 4));
+                rho = rho * (0.12 + 1.1 * gaps * gaps) + shape * gaps * pow(fil, 4.0) * 0.9;
+            }
             float dusty = shape * smoothstep(0.52, 0.7, fbm(q * 1.4 - 4.0, 4)) * mixv.z;
             // Emission: hydrogen everywhere, oxygen towards the hot centre, blue reflection off dust.
             vec3 e = mix(hcol, ocol * 1.3, core * (1.0 - mixv.x) * 0.85) * rho
                    + rcol * dusty * mixv.y * 0.3 * (0.4 + core);
-            neb += trans * e * dt * (u_real > 0.0 && n.w > 0.1 ? 0.28 : 1.0);  // the wide one is faint
+            neb += trans * e * dt * (u_real > 0.0 ? mix(0.8, 0.5, smoothstep(0.1, 0.4, n.w)) : 1.0);  // large ones are fainter
             trans *= exp(-(dusty * 3.0 + rho * 0.4) * dt);
         }
     }
@@ -882,6 +887,8 @@ void main() {
     }
     // Nebula dust hides the galaxy behind it.
     c = c * mix(1.0, trans, 0.9) + neb;
+    // The cube has 6 bits of mantissa: break up the steps in smooth dark gradients.
+    c *= 1.0 + (hash33(d * 4096.0) - 0.5) * 0.03;
     f_color = vec4(c, 1.0);
 }
 """

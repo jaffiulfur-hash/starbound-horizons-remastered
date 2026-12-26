@@ -1,3 +1,10 @@
+starbound-horizons-remastered (1.13.0) unstable; urgency=medium
+
+  * Photo mode, milestones with rewards, and a paint shop at stations.
+  * A larger and sharper sky in the Cinematic style.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Sat, 26 Dec 2026 23:30:00 +0000
+
 starbound-horizons-remastered (1.12.0) unstable; urgency=medium
 
   * A private update server (python3 -m starbound_server.updates).

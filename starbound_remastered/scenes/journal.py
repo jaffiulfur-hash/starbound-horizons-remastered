@@ -17,8 +17,8 @@ from starbound_remastered.sim.journal import CATEGORIES, CATEGORY_LABELS
 from starbound_remastered.ui.canvas import Canvas, ease_out
 from starbound_remastered.ui.theme import UI, Color
 
-PAGES: tuple[str, ...] = ("missions", "side", "story", *CATEGORIES)
-PAGE_TITLES = {"missions": "MISSIONS", "side": "SIDE QUESTS", "story": "STORY", **CATEGORY_LABELS}
+PAGES: tuple[str, ...] = ("missions", "side", "story", "milestones", *CATEGORIES)
+PAGE_TITLES = {"missions": "MISSIONS", "side": "SIDE QUESTS", "story": "STORY", "milestones": "MILESTONES", **CATEGORY_LABELS}
 ROW_HEIGHT = 46  # design px
 
 
@@ -64,6 +64,8 @@ class JournalScene(Scene):
             return self._side_rows()
         if page == "story":
             return self._story_rows()
+        if page == "milestones":
+            return self._milestone_rows()
         entries = sorted(world.journal.by_category(page), key=lambda e: -e.time)
         return [(e.name, UI["text"] if e.sold else UI["highlight"],
                  [(e.name, UI["title"], "title"), (e.detail, UI["text"], "body"), ("", UI["text"], "gap"),
@@ -126,6 +128,27 @@ class JournalScene(Scene):
                          PALETTE["gold"] if current else UI["text"], detail))
         return rows
 
+    def _milestone_rows(self) -> list[tuple[str, Color, Detail]]:
+        """The nearest to being reached first, then those reached, newest first."""
+        from starbound_remastered.content.milestones import MILESTONES
+        from starbound_remastered.content.paints import PAINTS
+        from starbound_remastered.ui.theme import PALETTE
+
+        log = self.world.milestones
+        progress = {m.id: log.progress(self.world, m) for m in MILESTONES}
+        rows: list[tuple[str, Color, Detail]] = []
+        for m in sorted(MILESTONES, key=lambda m: (m.id in log.done, -log.done.get(m.id, progress[m.id] / m.goal))):
+            done = m.id in log.done
+            detail: Detail = [(m.name, UI["title"], "title"), (m.text, UI["text"], "body"), ("", UI["text"], "gap"),
+                              (f"Reached at {_clock(log.done[m.id])}" if done else f"{progress[m.id]:,} of {m.goal:,}",
+                               UI["good"] if done else UI["highlight"], "body"),
+                              (f"{'Paid' if done else 'Pays'} {m.credits:,} CR", UI["text_dim"] if done else UI["good"], "body")]
+            if m.paint:
+                detail.append((f"Ship paint: {PAINTS[m.paint].name} (any station's paint shop)", PALETTE["gold"], "body"))
+            label = m.name if done or m.goal == 1 else f"{m.name}   {progress[m.id]:,} / {m.goal:,}"
+            rows.append((f"{'  ' if done else '> '}{label}", UI["text_dim"] if done else UI["text"], detail))
+        return rows
+
     def count(self, page: str) -> int:
         if page == "missions":
             return len(self.world.missions.active)
@@ -133,6 +156,8 @@ class JournalScene(Scene):
             return len(self.world.sidequests.active)
         if page == "story":
             return len(self.world.story.completed)
+        if page == "milestones":
+            return len(self.world.milestones.done)
         return len(self.world.journal.by_category(page))
 
     # Input ------------------------------------------------------------------------------------------

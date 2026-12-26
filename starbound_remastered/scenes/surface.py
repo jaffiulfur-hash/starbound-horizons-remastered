@@ -224,7 +224,7 @@ class LandingScene(Scene):
         pitch = math.asin(max(-1.0, min(1.0, d[1])))
         model = mathx.model(*ship, yaw=yaw, pitch=pitch, roll=0.35 + math.sin(self.time * 1.7) * 0.12)
         heat = _smooth((p - 0.3) / 0.5) if not self.airless else 0.0
-        r.model(r.model_mesh("ship", meshes.player_ship), model, emissive=linear((110, 210, 255)),
+        r.model(r.player_ship(), model, emissive=linear((110, 210, 255)),
                 emissive_gain=0.8, wear=0.12, flash=heat * 0.25, flash_color=linear("orange"))
         nose = mathx.transform(model, (10.0, 0.0, 0.0))[:3]
         if heat > 0:
@@ -1174,7 +1174,8 @@ class SurfaceScene(Scene):
             lift = self.cut.ship_lift(cut_t)
             jets = self.cut.jets(cut_t)
         ship_y = ship_ground + 3.25 * SHIP_SCALE + lift
-        ship_mesh = r.model_mesh("landed_ship_open", lambda: meshes.landed_ship(canopy=False))
+        ship_mesh = r.model_mesh(("landed_ship_open", r.ship_paint),
+                                 lambda paint=r.ship_paint: meshes.landed_ship(canopy=False, paint=paint))
         engine = 0.6 + (2.5 if takeoff >= 0 else 0.0) + 2.5 * jets
         sway = math.sin(time_s * 9) * 0.01 * max(0.0, lift) + (math.sin(time_s * 1.3) * 0.02 * jets if jets else 0.0)
         draw(ship_mesh, ship.x, ship.y, ship_y, emissive=linear((110, 210, 255)), gain=engine, wear=0.15,

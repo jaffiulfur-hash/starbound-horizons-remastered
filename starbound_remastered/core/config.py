@@ -187,6 +187,7 @@ ACTION_LABELS: dict[str, str] = {
     "ui_back": "Menu back",
     "toggle_fullscreen": "Toggle fullscreen",
     "toggle_debug": "Toggle diagnostics",
+    "photo": "Photo mode",
 }
 
 DEFAULT_BINDINGS: dict[str, list[str]] = {
@@ -244,6 +245,7 @@ DEFAULT_BINDINGS: dict[str, list[str]] = {
     "ui_drop": ["x", "delete"],
     "toggle_fullscreen": ["f11"],
     "toggle_debug": ["f3"],
+    "photo": ["f12"],
 }
 
 MAX_KEYS_PER_ACTION = 2

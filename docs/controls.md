@@ -75,6 +75,24 @@ the nearest unsurveyed structure within 25 km.
 | Save the image as a PNG | F |
 | Close | H, Esc |
 
+## Photo mode (F12, or the pause menu)
+
+The flight stands still. Pictures go to `photos` in the game's data folder, without the interface.
+
+| Action | Keys |
+| --- | --- |
+| Turn round the ship | drag, or W / A / S / D |
+| Move the ship in the picture | right-drag |
+| Distance | mouse wheel |
+| Tilt | Q / E |
+| Lens: narrower / wider | Z / X |
+| Exposure: darker / brighter | C / V |
+| Focus on the ship (Cinematic style with depth of field on) | F |
+| Black bars / reset / hide the help | B / R / H |
+| Take the photo | Space, Enter |
+| Open the photo folder | O |
+| Close | F12, Esc |
+
 ## The system map (M)
 
 | Action | Keys |

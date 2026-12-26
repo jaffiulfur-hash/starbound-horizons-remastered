@@ -246,7 +246,8 @@ def layout(prog: moderngl.Program) -> tuple:
 SKY_FACE = {"low": 512, "medium": 1024, "high": 1024, "ultra": 1536}  # baked sky cubemap face size
 #: The cinematic style's sky: a finer bake, and the
 #: real sky's diffuse light (in the Solar System) and deep-sky objects brought out like a long exposure.
-CINEMATIC_SKY_FACE = {"low": 768, "medium": 1024, "high": 1536, "ultra": 2048}
+CINEMATIC_SKY_FACE = {"low": 1024, "medium": 1536, "high": 2048, "ultra": 3072}
+R11F_G11F_B10F = 0x8C3A  # the sky cube's format: half the memory of 16-bit floats
 CINEMATIC_REAL_SKY_GAIN = 2.5
 CINEMATIC_DEEP_SKY_GAIN = 12.0
 
@@ -296,16 +297,16 @@ def sky_layout(seed: int, dramatic: bool = False) -> dict[str, Any]:
             hot.append((meshes._norm(tuple(d[k] + off[k] * spread for k in range(3))),  # type: ignore[arg-type]
                         rng.uniform(0.004, 0.012)))
     if dramatic:
-        # As from Earth: small ones strung along the band, most of them towards the centre (the Lagoon, the Eagle,
-        # Carina), and one wide, faint one off the plane (Orion's).
+        # Strung along the band, most of them towards the centre, as from Earth (the Lagoon, the Eagle, Carina) but
+        # larger, and one great one off the plane that fills a good part of the view (Orion's).
         nebulae, hot = [], []
         for i in range(real.randint(6, shaders.SKY_NEBULAE)):
             if i:
-                d = towards(real.gauss(0.0, 0.9), real.gauss(0.0, 0.05))
-                radius = real.uniform(0.02, 0.075)
+                d = towards(real.gauss(0.0, 1.1), real.gauss(0.0, 0.09))
+                radius = real.uniform(0.04, 0.13)
             else:
-                d = towards(math.pi + real.uniform(-0.6, 0.6), real.choice((-1, 1)) * real.uniform(0.25, 0.4))
-                radius = 0.15
+                d = towards(real.choice((-1, 1)) * real.uniform(1.3, 2.3), real.choice((-1, 1)) * real.uniform(0.2, 0.35))
+                radius = real.uniform(0.38, 0.5)
             nebulae.append((d, radius, (real.uniform(0.35, 1.0), real.uniform(0.2, 0.8), real.uniform(0.3, 1.0),
                                         real.uniform(0, 40))))
             hot.append((d, real.uniform(0.002, 0.004)))
@@ -319,6 +320,9 @@ def sky_layout(seed: int, dramatic: bool = False) -> dict[str, Any]:
             continue  # the band hides what lies behind it
         galaxies.append((d, rng.uniform(0.012, 0.03), (rng.uniform(0, math.pi), rng.uniform(0.25, 0.95),
                                                        rng.uniform(0.5, 1.2), 1.0 if rng.random() < 0.6 else 0.0)))
+    if dramatic:  # and one near neighbour, as large as Andromeda would be from a few times closer
+        galaxies.insert(0, (towards(real.uniform(-1.2, 1.2), real.choice((-1, 1)) * real.uniform(0.45, 0.6)), real.uniform(0.09, 0.13),
+                            (real.uniform(0, math.pi), real.uniform(0.35, 0.7), 1.3, 1.0)))
     return {"pole": pole, "centre": centre, "nebulae": nebulae[:shaders.SKY_NEBULAE],
             "galaxies": galaxies[:shaders.SKY_GALAXIES], "hot": hot[:shaders.SKY_HOT_STARS],
             "band": rng.uniform(0.8, 1.25)}
@@ -369,6 +373,7 @@ class Renderer:
         self.time = 0.0
         self.draw_calls = 0
         self.triangles = 0
+        self.ship_paint = "survey"
         prog = ctx.program
         self.mesh_prog = prog(vertex_shader=shaders.MESH_VS, fragment_shader=shaders.MESH_FS)
         self.rock_prog = prog(vertex_shader=shaders.ROCK_VS, fragment_shader=shaders.ROCK_FS)
@@ -575,6 +580,11 @@ class Renderer:
                 self.models[key] = mesh
             return mesh
         return self.dynamic_models.fetch(key, lambda: GpuMesh(self.ctx, build(), {"mesh": self.mesh_prog}))
+
+    def player_ship(self) -> GpuMesh:
+        """The player's ship in its paint (``ship_paint``: the scenes of a flight set it)."""
+        paint = self.ship_paint
+        return self.model_mesh(("ship", paint), lambda: meshes.player_ship(paint=paint))
 
     # Frame ------------------------------------------------------------------------------------------------
     def begin(self, view: FrameView, time: float, light: tuple | None = None,
@@ -959,10 +969,11 @@ class Renderer:
         if self.sky_cube is None or self.sky_cube.size != (size, size):
             if self.sky_cube is not None:
                 self.sky_cube.release()
-            self.sky_cube = ctx.texture_cube((size, size), 3, dtype="f2")
+            self.sky_cube = ctx.texture_cube((size, size), 3, dtype="f2", internal_format=R11F_G11F_B10F)
         face_tex = ctx.texture((size, size), 3, dtype="f2")
         fbo = ctx.framebuffer(color_attachments=[face_tex])
         fbo.use()
+        copy = ctx.buffer(reserve=size * size * 6)  # by way of a buffer the pixels never leave the card
         p = self.sky_prog
         quality = detail(self.config, "star_density")
         layout = sky_layout(seed, dramatic)
@@ -999,7 +1010,9 @@ class Renderer:
             set_uniform(p, "u_right", right)
             set_uniform(p, "u_up", up)
             self.sky_vao.render(moderngl.TRIANGLES, vertices=3)
-            self.sky_cube.write(face, fbo.read(components=3, dtype="f2"))
+            fbo.read_into(copy, components=3, dtype="f2")
+            self.sky_cube.write(face, copy)
+        copy.release()
         fbo.release()
         face_tex.release()
         previous.use()

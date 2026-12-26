@@ -904,7 +904,11 @@ class GLWindow:
         if error != "GL_NO_ERROR":
             log.debug("Screenshot read reported %s", error)
         image = pygame.image.frombytes(data, (w, h), "RGB", True)
-        pygame.image.save(image, str(path))
+        try:
+            pygame.image.save(image, str(path))
+        except (OSError, pygame.error):  # a full disk mustn't end the game
+            log.exception("Can't save %s", path)
+            return
         log.info("Saved screenshot %s", path)
 
     def screenshot_stats(self) -> dict[str, Any]:

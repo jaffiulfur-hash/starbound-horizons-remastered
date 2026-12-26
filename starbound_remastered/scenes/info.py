@@ -104,7 +104,7 @@ CONTROL_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Ship systems", ("mine", "fire", "repair", "interact", "hail")),
     ("Screens", ("map", "journal", "inventory", "pause")),
     ("Menus", ("ui_up", "ui_down", "ui_left", "ui_right", "ui_confirm", "ui_back", "ui_drop")),
-    ("Window", ("toggle_fullscreen", "toggle_debug")),
+    ("Window", ("toggle_fullscreen", "toggle_debug", "photo")),
 )
 #: Which groups share each column, left to right.
 CONTROL_COLUMNS: tuple[tuple[str, ...], ...] = (("Flight", "Window"), ("Ship systems", "Screens"), ("Menus",))

@@ -488,7 +488,7 @@ class SpaceView:
         flash = 0.0
         if scene.hull_flash > 0:
             flash = scene.hull_flash * 1.5
-        r.model(r.model_mesh("ship", meshes.player_ship), model, emissive=linear((110, 210, 255)),
+        r.model(r.player_ship(), model, emissive=linear((110, 210, 255)),
                 emissive_gain=0.35 + thrust * 2.2, wear=0.12, flash=flash, flash_color=linear("red"))
         # Engine plumes from the nozzle bells, in model space -> world (they follow the bank).
         hx, hz = math.cos(angle), math.sin(angle)

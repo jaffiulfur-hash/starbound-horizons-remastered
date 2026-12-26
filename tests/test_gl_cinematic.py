@@ -63,4 +63,4 @@ def test_the_dramatic_sky_is_bright_where_the_galaxy_is_and_dark_elsewhere(measu
     red, _, blue = measured["sky_core_colour"]
     assert red > 1.2 * blue  # the core is warm
     assert measured["nebulae_dramatic"] > measured["nebulae_plain"]
-    assert measured["sky_cinematic_face"] >= 1024
+    assert measured["sky_cinematic_face"] >= 1536

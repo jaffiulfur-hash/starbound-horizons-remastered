@@ -25,7 +25,7 @@ def test_cinematic_is_the_default_and_its_switches_load():
     assert Config.from_dict({"display": {"visual_style": "astronomical"}}).display.visual_style == "astronomical"
 
 
-def test_the_dramatic_sky_has_small_nebulae_along_a_band_the_camera_sees():
+def test_the_dramatic_sky_has_nebulae_along_a_band_the_camera_sees():
     for seed in (1, 17, SEED, 99991):
         plain, dramatic = sky_layout(seed), sky_layout(seed, dramatic=True)
         assert 2 <= len(plain["nebulae"]) <= 4
@@ -34,9 +34,10 @@ def test_the_dramatic_sky_has_small_nebulae_along_a_band_the_camera_sees():
         assert 0.84 < dramatic["pole"][1] < 0.97  # it leans 15 to 32 degrees from the flight plane...
         assert dramatic["centre"][1] < 0.0  # ...with the core on the side the camera looks down on
         wide, *small = dramatic["nebulae"]
-        assert max(r for _, r, _ in small) < 0.1 < wide[1] < min(r for _, r, _ in plain["nebulae"])
+        assert 0.04 <= min(r for _, r, _ in small) and max(r for _, r, _ in small) < 0.2 < wide[1] <= 0.5
+        assert dramatic["galaxies"][0][1] > max(g[1] for g in dramatic["galaxies"][1:])  # one large near neighbour
         heights = [abs(sum(a * b for a, b in zip(d, dramatic["pole"]))) for d, _, _ in small]
-        assert max(heights) < 0.25  # in the band, as our galaxy's are
+        assert max(heights) < 0.35  # in the band, as our galaxy's are
         for d, _, _ in dramatic["nebulae"]:
             assert math.isclose(sum(c * c for c in d), 1.0, rel_tol=1e-9)
     assert sky_layout(SEED) == sky_layout(SEED)  # deterministic

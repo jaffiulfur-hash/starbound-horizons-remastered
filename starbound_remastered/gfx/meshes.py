@@ -13,6 +13,7 @@ import random
 from array import array
 from dataclasses import dataclass, field
 
+from starbound_remastered.content.paints import PAINTS
 from starbound_remastered.ui.theme import linear
 
 STRIDE = 12
@@ -331,10 +332,11 @@ def band(sections, x: float, width: float, grow: float, segments: int, color, ma
     return loft(rows, segments, color, mat, squareness=squareness)
 
 
-def player_ship(canopy: bool = True) -> MeshData:
+def player_ship(canopy: bool = True, paint: str = "survey") -> MeshData:
     """The survey cutter: a white armoured hull with a framed canopy, amber livery, a chin mining turret,
     side intakes, ribbed twin engine nacelles with flared bells, canted fins and wingtip sensor pods."""
-    white, grey, stripe = linear((228, 232, 238)), linear((168, 176, 188)), linear((246, 150, 40))
+    colours = PAINTS[paint]
+    white, grey, stripe = linear(colours.hull), linear(colours.trim), linear(colours.stripe)
     dark, gun = linear((40, 46, 58)), linear((78, 86, 100))
     glass, glow = linear((18, 36, 64)), linear((120, 220, 255))
     mesh = MeshData()
@@ -699,10 +701,10 @@ def cockpit_interior() -> MeshData:
     return mesh
 
 
-def landed_ship(canopy: bool = True) -> MeshData:
+def landed_ship(canopy: bool = True, paint: str = "survey") -> MeshData:
     """The player's ship resting on landing legs (struts with a hydraulic sleeve and a broad foot).
     Without ``canopy``: the open cockpit (the canopy is drawn on its own, see :func:`ship_canopy`)."""
-    mesh = player_ship(canopy=canopy)
+    mesh = player_ship(canopy, paint)
     if not canopy:
         mesh.merge(cockpit_interior())
     dark, gun = linear((60, 66, 80)), linear((110, 118, 132))
