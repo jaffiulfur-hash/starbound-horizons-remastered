@@ -750,6 +750,12 @@ class FlightScene(Scene):
         self.bank += (turn * MAX_BANK - self.bank) * (1.0 - math.exp(-6.0 * dt))
         target_thrust = 1.0 if ship.thrusting else 0.35 if ship.reversing or ship.braking else 0.0
         self.thrust_level += (target_thrust - self.thrust_level) * (1.0 - math.exp(-10.0 * dt))
+        # Moved before this step's new ones are added: at orbital speed one step's head start is hundreds of metres.
+        for spark in self.sparks:
+            spark.pos += spark.vel * dt
+            spark.height += spark.vheight * dt
+            spark.life -= dt
+        self.sparks = [s for s in self.sparks if s.life > 0]
         for event in events:
             self.sfx("bump", min(1.0, 0.3 + event.impact_speed / 80.0))
             self.camera.add_shake(min(4.0, event.impact_speed / 30.0))
@@ -757,18 +763,14 @@ class FlightScene(Scene):
             for i in range(count):
                 angle = (i / count) * 2 * math.pi + self.time
                 speed = 20 + (i * 37 % 40)
-                self.sparks.append(Spark(Vector2(event.position), Vector2(math.cos(angle), math.sin(angle)) * speed,
-                                         0.5, 0.5, None, 0.0, (i % 5 - 2) * 8.0))
+                velocity = Vector2(math.cos(angle), math.sin(angle)) * speed + ship.frame_vel
+                self.sparks.append(Spark(Vector2(event.position), velocity, 0.5, 0.5, None, 0.0, (i % 5 - 2) * 8.0))
         self._mining_effects(dt)
         self._weapon_effects()
         self._civ_effects()
         self._combat_effects()
         self._survival_effects()
-        for spark in self.sparks:
-            spark.pos += spark.vel * dt
-            spark.height += spark.vheight * dt
-            spark.life -= dt
-        self.sparks = [s for s in self.sparks if s.life > 0][-400:]
+        del self.sparks[:-400]
         self.shield_flash = max(0.0, self.shield_flash - dt)
         self.hull_flash = max(0.0, self.hull_flash - dt)
         self.jump_flash = max(0.0, self.jump_flash - dt)
@@ -883,10 +885,11 @@ class FlightScene(Scene):
 
     # Effects (as in the original flight scene) ------------------------------------------------------------
     def _burst(self, pos, count: int, speed: float, life: float, colors: tuple, lift: float = 25.0) -> None:  # type: ignore[no-untyped-def]
+        carry = self.world.ship.frame_vel  # debris stays with what it came from, not behind in its orbit
         for i in range(count):
             a = i / count * 2 * math.pi + self.time
             s = speed * (0.5 + ((i * 37) % 50) / 50)
-            self.sparks.append(Spark(Vector2(pos), Vector2(math.cos(a), math.sin(a)) * s, life, life,
+            self.sparks.append(Spark(Vector2(pos), Vector2(math.cos(a), math.sin(a)) * s + carry, life, life,
                                      colors[i % len(colors)], 0.0, ((i * 53) % 21 - 10) / 10 * lift))
 
     def _combat_effects(self) -> None:
@@ -905,7 +908,7 @@ class FlightScene(Scene):
                         self.notify(f"PATROL PASSING: {text}", UI["text_dim"])
                 case EnemyFired(pos=pos):
                     self.sfx("enemy_shoot", self._distance_volume(pos), pos)
-                    self.sparks.append(Spark(Vector2(pos), Vector2(), 0.12, 0.12, PALETTE["orange"]))
+                    self.sparks.append(Spark(Vector2(pos), Vector2(world.ship.frame_vel), 0.12, 0.12, PALETTE["orange"]))
                 case EnemyHit(pos=pos, shield=shield):
                     self.sfx("shield_hit" if shield else "bolt_hit", self._distance_volume(pos), pos)
                     self._burst(pos, 8, 60, 0.35, (PALETTE["sky"],) if shield else (None,))
@@ -934,8 +937,8 @@ class FlightScene(Scene):
                     self.sfx("evade")
                     ship = world.ship
                     for i in range(10):
-                        self.sparks.append(Spark(ship.pos - direction * (4 + i * 2), -direction * 40, 0.4, 0.4,
-                                                 PALETTE["cyan"]))
+                        self.sparks.append(Spark(ship.pos - direction * (4 + i * 2),
+                                                 ship.frame_vel - direction * 40, 0.4, 0.4, PALETTE["cyan"]))
 
     def _civ_effects(self) -> None:
         world = self.world
@@ -1157,6 +1160,19 @@ class FlightScene(Scene):
 
     def _mining_effects(self, dt: float) -> None:
         world = self.world
+        ship = world.ship
+        for p in self.ore_particles:
+            to_ship = ship.pos - p.pos
+            d = to_ship.length()
+            if d < 6 or p.life <= 0:
+                p.life = 0
+                continue
+            p.vel += to_ship / d * 900 * dt
+            p.vel *= math.exp(-3.0 * dt)
+            p.vel += ship.vel * (1 - math.exp(-3.0 * dt))
+            p.pos += p.vel * dt
+            p.life -= dt
+        self.ore_particles = [p for p in self.ore_particles if p.life > 0][-160:]
         target = world.mining_target
         if world.laser.firing and target is not None:
             hit = world.beam_end()
@@ -1174,8 +1190,8 @@ class FlightScene(Scene):
                     self.sfx("ore")
                     color = lerp_color(PALETTE[resource(rid).color], PALETTE["white"], 0.3)
                     angle = self.time * 7.3 + len(self.ore_particles)
-                    self.ore_particles.append(OreParticle(Vector2(pos), Vector2(math.cos(angle), math.sin(angle)) * 40,
-                                                          color, 2.0 if stored else 0.6))
+                    velocity = Vector2(math.cos(angle), math.sin(angle)) * 40 + ship.vel
+                    self.ore_particles.append(OreParticle(Vector2(pos), velocity, color, 2.0 if stored else 0.6))
                     if stored:
                         line = next((f for f in self.feed if f.resource == rid), None)
                         if line is None:
@@ -1195,19 +1211,6 @@ class FlightScene(Scene):
                     self.camera.add_shake(min(4.0, radius / 5))
                     self._burst(pos, int(12 + radius * 2), 50, 1.0, (PALETTE["silver"], PALETTE["slate"], None))
                     self.notify("ASTEROID BROKE APART" if pieces else "ASTEROID DEPLETED", UI["accent"])
-        ship = world.ship
-        for p in self.ore_particles:
-            to_ship = ship.pos - p.pos
-            d = to_ship.length()
-            if d < 6 or p.life <= 0:
-                p.life = 0
-                continue
-            p.vel += to_ship / d * 900 * dt
-            p.vel *= math.exp(-3.0 * dt)
-            p.vel += ship.vel * (1 - math.exp(-3.0 * dt))
-            p.pos += p.vel * dt
-            p.life -= dt
-        self.ore_particles = [p for p in self.ore_particles if p.life > 0][-160:]
         for line in self.feed:
             line.time_left -= dt
         self.feed = [f for f in self.feed if f.time_left > 0]

@@ -42,7 +42,7 @@ FRAME_SWITCH_MIN = 30.0
 def local_frame(world: Any, pos: Vector2, current: str = "",
                 vel: Vector2 | None = None) -> tuple[str, str, Vector2, Vector2]:
     """The frame of reference the flight computer works in at ``pos``: (body id, name, velocity,
-    acceleration) of the station, planet or moon the ship is working around, or open space
+    acceleration) of the station, planet, moon or asteroid field the ship is working around, or open space
     (``"", "", 0, 0``). The ``current`` frame's reach stretches by ``FRAME_KEEP`` (no flicker at the edge).
 
     With the ship's velocity ``vel``: of the frames in reach, the one the ship moves with (the lowest
@@ -56,7 +56,10 @@ def local_frame(world: Any, pos: Vector2, current: str = "",
     t = world.elapsed
     candidates: list[tuple[Any, float]] = []  # (body, depth into its reach)
     held = None
-    for body in contents_of(system).solid_bodies():
+    contents = contents_of(system)
+    # Asteroid fields count too: only one field in a belt has a depot, and round the others the flight computer
+    # took the field's whole orbital speed for the ship's own ("stop" burned against 17 km/s).
+    for body in (*contents.solid_bodies(), *contents.fields()):
         station = isinstance(body, Station)
         reach = STATION_REACH if station else max(FRAME_MIN, body.radius * FRAME_RADII)
         gap = body.position(system.pos, t).distance_to(pos) - body.radius

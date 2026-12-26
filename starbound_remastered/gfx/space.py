@@ -571,16 +571,17 @@ class SpaceView:
     def _effects(self, r: Renderer, scene: Any, view: FrameView, alpha: float) -> None:
         rel = view.rel
         hot, warm, cool = linear("pale_yellow"), linear("amber"), linear("rust")
+        back = scene.world.step_dt * (1.0 - alpha)  # drawn at the interpolated time, like everything else
         for spark in scene.sparks:
             t = spark.life / spark.max_life
             if spark.color is not None and t > 0.25:
                 c = linear(spark.color)
             else:
                 c = hot if t > 0.6 else warm if t > 0.3 else cool
-            p = rel(spark.pos.x, spark.pos.y, spark.height)
+            p = rel(spark.pos.x - spark.vel.x * back, spark.pos.y - spark.vel.y * back, spark.height)
             r.glow(p, 1.2 + 1.3 * t, c, 3.0 * t + 0.3)
         for part in scene.ore_particles:
-            r.glow(rel(part.pos.x, part.pos.y, 0.6), 1.3, linear(part.color), 2.5)
+            r.glow(rel(part.pos.x - part.vel.x * back, part.pos.y - part.vel.y * back, 0.6), 1.3, linear(part.color), 2.5)
 
     def _space_dust(self, r: Renderer, view: FrameView, scene: Any, quality: str, alpha: float = 1.0) -> None:
         """Motes fixed in space around the camera: they stream past and show speed and depth."""

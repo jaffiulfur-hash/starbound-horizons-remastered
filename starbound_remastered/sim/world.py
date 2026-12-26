@@ -117,7 +117,7 @@ from starbound_remastered.sim.survival import (
 )
 from starbound_remastered.content.resources import RESOURCES
 from starbound_remastered.sim.frames import FloatingOrigin, GalacticPosition
-from starbound_remastered.sim.physics import circle_contact, resolve_against_static
+from starbound_remastered.sim.physics import circle_contact, resolve_against_static, sweep_circle
 from starbound_remastered.sim import cruise, gravity, stellar, warp
 from starbound_remastered.sim.cruise import CruiseDrive
 from starbound_remastered.sim.warp import WarpDrive
@@ -255,6 +255,10 @@ HOSTILE_DOCKING = -50.0  # at or below this standing, stations refuse docking
 #: Seconds over which a change of the ship's frame of reference (station, planet, open space) is blended:
 #: the speed on the HUD, the dust, the chase camera and flight assist follow the new frame smoothly.
 FRAME_BLEND = 3.0
+#: Collisions: the most bounces followed in one step, and the closing speed (m/s) below which a touch is resting
+#: contact rather than an impact (a step of full thrust is about 1 m/s).
+MAX_BOUNCES = 4
+REST_SPEED = 2.0
 MINING_OFFENCE_UNITS = 20  # each this many units mined in a mining-averse civilisation's space costs 1 standing
 GREETING_COOLDOWN = 120.0
 GREETING_REPUTATION = 2.0
@@ -526,7 +530,7 @@ class SpaceWorld:
             if prev is not None:
                 prev -= shift
         if self.mining_target is not None:
-            self.mining_target.pos -= shift
+            self.mining_target.pos.update(self.mining_target.pos - shift)  # in place: the target is frozen
         if self.warp.active:
             self.warp.start -= shift
             self.warp.end -= shift
@@ -1460,32 +1464,62 @@ class SpaceWorld:
         return lost
 
     def _collide(self) -> list[CollisionEvent]:
-        """Collisions along this step's path: with no speed limit the ship can cover more than its own
-        size in a step, so the path is tested in pieces no longer than the ship's radius (swept).
+        """Collisions along this step's path. With no speed limit the ship can cover many times its own size in
+        a step, so the path is swept: each obstacle's first touch is solved for exactly.
 
-        At real scale the ship usually moves kilometres a second with whatever it orbits, so the path is long
-        while nothing is near it: a broad phase over the whole path (once a step) gathers what could be
-        touched, and only that is tested piece by piece."""
+        The sweep is relative to each obstacle's own motion over the step. At real scale a ship in an asteroid
+        field moves hundreds of metres a step along with the rocks: swept against where the rocks end up, it
+        "hit" every rock it was safely ahead of, and was dragged back to it or held against nothing.
+
+        After a hit the rest of the step is flown with the new velocity, up to ``MAX_BOUNCES`` times."""
         ship = self.ship
+        dt = self.step_dt
         end = Vector2(ship.pos)
         start = Vector2(ship.prev_pos)
-        move = end - start
         static, moving = self._collision_candidates(start, end)
         if not static and not moving:
             return []
-        pieces = min(64, max(1, int(move.length() / max(ship.spec.radius * 0.8, 1.0)) + 1))
-        for i in range(1, pieces + 1):
-            if pieces > 1:
-                ship.pos.update(start + move * (i / pieces))
-            events = self._collide_at(static, moving)
-            if events:
-                return events  # stopped (or bounced) here: the rest of the path never happened
-        return []
+        t = self.elapsed
+        # (where it was at the step's start, its velocity, how far it moves in the step, touching distance)
+        size = ship.spec.radius
+        obstacles: list[tuple[Vector2, Vector2, Vector2, float]] = []
+        for centre, radius, velocity in static:
+            velocity = velocity or Vector2()
+            obstacles.append((centre - velocity * dt, velocity, velocity * dt, radius + size))
+        for body, system in moving:
+            before = body.position(system.pos, t - dt)
+            obstacles.append((before, body.velocity(t), body.position(system.pos, t) - before, body.radius + size))
+        events: list[CollisionEvent] = []
+        pos, move = start, end - start  # ``move``: what is left of the path from ``pos``
+        done = 0.0  # share of the step flown
+        for _ in range(MAX_BOUNCES):
+            left = 1.0 - done
+            first = None
+            for obstacle in obstacles:
+                before, _, travel, touch = obstacle
+                hit = sweep_circle(pos - before - travel * done, move - travel * left, touch)
+                if hit is not None and (first is None or hit < first[0]):
+                    first = (hit, obstacle)
+            if first is None:
+                break
+            hit, (before, velocity, travel, touch) = first
+            pos = pos + move * hit
+            done += left * hit
+            ship.pos.update(pos)
+            self._resolve(before + travel * done, touch - size, velocity, events, touching=True)
+            pos = Vector2(ship.pos)
+            move = ship.vel * dt * (1.0 - done)
+        else:
+            move = velocity * dt * (1.0 - done)  # wedged: finish the step riding along with the last one it touched
+        ship.pos.update(pos + move)
+        # Whatever it still overlaps at the step's end (it began the step inside, or was wedged): push it out.
+        for before, velocity, travel, touch in obstacles:
+            self._resolve(before + travel, touch - size, velocity, events)
+        return events
 
     def _collision_candidates(self, start: Vector2, end: Vector2) -> tuple[list, list]:
         """What the ship could touch anywhere along ``start``-``end`` this step: static circles
-        ``(centre, radius)`` and moving ones ``(body, system)`` (orbiting bodies and belt rocks, placed at
-        the step's time when tested)."""
+        ``(centre, radius, velocity)`` and moving ones ``(body, system)`` (orbiting bodies and belt rocks)."""
         r = self.ship.spec.radius
         reach = r + 100  # margin: anything clearly out of range is skipped
         lo_x, hi_x = min(start.x, end.x) - reach, max(start.x, end.x) + reach
@@ -1541,26 +1575,18 @@ class SpaceWorld:
                             and rock.id not in destroyed:
                         out.append((rock, system))
 
-    def _collide_at(self, static: list, moving: list) -> list[CollisionEvent]:
+    def _resolve(self, centre: Vector2, radius: float, velocity: Vector2,
+                 events: list[CollisionEvent], touching: bool = False) -> None:
+        """Push the ship out of a circle and bounce it off. ``touching``: the sweep put it exactly on the edge."""
         ship = self.ship
-        events: list[CollisionEvent] = []
-        reach = ship.spec.radius + 100
-        for centre, radius, velocity in static:
-            if abs(centre.x - ship.pos.x) > radius + reach or abs(centre.y - ship.pos.y) > radius + reach:
-                continue
-            self._resolve(centre, radius, velocity, events)
-        t = self.elapsed
-        for body, system in moving:
-            self._resolve(body.position(system.pos, t), body.radius, body.velocity(t), events)
-        return events
-
-    def _resolve(self, centre: Vector2, radius: float, velocity: Vector2 | None,
-                 events: list[CollisionEvent]) -> None:
-        ship = self.ship
-        contact = circle_contact(ship.pos, ship.vel, ship.spec.radius, centre, radius, velocity)
+        contact = circle_contact(ship.pos, ship.vel, ship.spec.radius + (1e-3 if touching else 0.0), centre, radius,
+                                 velocity)
         if contact is None:
             return
-        resolve_against_static(ship.pos, ship.vel, contact, ship.spec.restitution, obstacle_vel=velocity)
+        # Leaning on a rock is not a string of impacts: no bounce, and little grip, so the ship slides off.
+        gentle = contact.impact_speed < REST_SPEED
+        resolve_against_static(ship.pos, ship.vel, contact, 0.0 if gentle else ship.spec.restitution,
+                               friction=0.01 if gentle else 0.1, obstacle_vel=velocity)
         if contact.impact_speed > 5.0:
             events.append(CollisionEvent(Vector2(ship.pos - contact.normal * ship.spec.radius),
                                          contact.impact_speed))
@@ -1891,28 +1917,24 @@ class SpaceWorld:
         cannon = self.cannon
         events: list[WeaponEvent] = []
         cannon.timer = max(0.0, cannon.timer - dt)
-        ship = self.ship
-        if trigger and cannon.installed and cannon.timer <= 0 and self.systems.energy.value >= cannon.energy:
-            self.systems.energy.add(-cannon.energy)
-            cannon.timer = cannon.cooldown
-            muzzle = ship.pos + ship.heading * (ship.spec.radius + 2)
-            if len(self.bolts) >= MAX_BOLTS:
-                self.bolts.pop(0)
-            direction = self.combat.assisted_aim(muzzle, ship.vel, ship.heading, cannon.speed)
-            self.bolts.append(Bolt(Vector2(muzzle), ship.vel + direction * cannon.speed, cannon.damage))
-            events.append(WeaponFired(Vector2(muzzle)))
         alive: list[Bolt] = []
+        # Paths are tested in the local frame: a bolt fired in orbit moves hundreds of metres a step along with
+        # everything round it, and only its motion past them can hit. (Rocks have moved this step; the enemies,
+        # stepped later, haven't.)
+        carry = self.ship.frame_vel * dt
         for bolt in self.bolts:
             bolt.age += dt
             step = bolt.vel * dt
-            length = step.length()
+            path = step - carry
+            length = path.length()
             if bolt.age > BOLT_LIFETIME:
                 continue
-            if length == 0:  # not moving relative to the world (or a zero step): nothing to hit
+            if length == 0:  # not moving relative to its surroundings (or a zero step): nothing to hit
+                bolt.pos += step
                 alive.append(bolt)
                 continue
-            direction = step / length
-            target = self.rock_on_ray(bolt.pos, direction, length, BOLT_RADIUS)
+            direction = path / length
+            target = self.rock_on_ray(bolt.pos + carry, direction, length, BOLT_RADIUS)
             enemy_hit = self.combat.hit_enemy_on_ray(bolt.pos, direction, length, BOLT_RADIUS)
             if enemy_hit is not None and (target is None or enemy_hit[1] < target.distance):
                 enemy, distance = enemy_hit
@@ -1923,10 +1945,21 @@ class SpaceWorld:
                 bolt.pos += step
                 alive.append(bolt)
                 continue
-            hit = bolt.pos + direction * target.distance
+            hit = bolt.pos + carry + direction * target.distance
             events.append(BoltHit(Vector2(hit), bolt.damage))
             events += self._damage_rock(target, bolt.damage)
         self.bolts = alive
+        # Fired after the others move: a new bolt leaves the muzzle where the ship is now.
+        ship = self.ship
+        if trigger and cannon.installed and cannon.timer <= 0 and self.systems.energy.value >= cannon.energy:
+            self.systems.energy.add(-cannon.energy)
+            cannon.timer = cannon.cooldown
+            muzzle = ship.pos + ship.heading * (ship.spec.radius + 2)
+            if len(self.bolts) >= MAX_BOLTS:
+                self.bolts.pop(0)
+            direction = self.combat.assisted_aim(muzzle, ship.vel, ship.heading, cannon.speed, dt)
+            self.bolts.append(Bolt(Vector2(muzzle), ship.vel + direction * cannon.speed, cannon.damage))
+            events.append(WeaponFired(Vector2(muzzle)))
         return events
 
     def _damage_rock(self, target: MiningTarget, damage: float) -> list[WeaponEvent]:
