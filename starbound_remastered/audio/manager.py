@@ -25,7 +25,6 @@ import logging
 import math
 import queue
 import subprocess
-import sys
 import threading
 import time
 from collections import OrderedDict
@@ -38,6 +37,7 @@ from starbound_remastered.content.music import TRACK_LIST, TRACKS
 from starbound_remastered.content.sounds import LOOPS, SOUND_LIST, SOUNDS
 from starbound_remastered.content.story import chapter_scripts, voice_names
 from starbound_remastered.core.config import AudioConfig
+from starbound_remastered.platform.process import audio_render_command, creation_flags
 
 log = logging.getLogger(__name__)
 
@@ -159,10 +159,10 @@ class AudioManager:
         assert self.cache_dir is not None
         # A fresh interpreter (never a fork of a process that owns a GL context), run as a module so it
         # does not depend on how the game itself was started.
-        command = [sys.executable, "-m", "starbound_remastered.audio.render", str(self.cache_dir), *names]
+        command = [*audio_render_command(), str(self.cache_dir), *names]
         try:
             proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    cwd=str(Path(__file__).resolve().parents[2]))
+                                    cwd=str(Path(__file__).resolve().parents[2]), creationflags=creation_flags())
         except OSError as error:
             log.warning("Could not start the audio render process (%s): rendering in a thread", error)
             self.processes = False

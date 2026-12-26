@@ -11,6 +11,7 @@ import os
 
 import numpy as np
 
+from starbound_remastered.platform.process import lower_priority, wait_for_parent_exit
 from starbound_remastered.sim.sol import terrain
 
 N = terrain.CHUNK_QUADS
@@ -120,19 +121,12 @@ def pack_rocks(d: tuple[float, float, float], radius: float, min_rock: float, su
 
 def _watch_parent(parent: int) -> None:
     """Exit when the game is gone (a crash or a hard exit doesn't shut the pool down)."""
-    import time
-
-    while True:
-        time.sleep(1.0)
-        if os.getppid() != parent:
-            os._exit(0)
+    wait_for_parent_exit(parent)
+    os._exit(0)
 
 
 def _init_worker() -> None:
     import threading
 
-    try:
-        os.nice(5)  # behind the game's own thread
-    except (AttributeError, OSError):
-        pass
+    lower_priority()  # behind the game's own thread
     threading.Thread(target=_watch_parent, args=(os.getppid(),), daemon=True, name="parent-watch").start()

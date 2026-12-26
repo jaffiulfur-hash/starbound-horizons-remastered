@@ -19,6 +19,7 @@ from starbound_remastered.audio.composer import COMPOSER_VERSION, render_track
 from starbound_remastered.audio.sfx import SFX_VERSION
 from starbound_remastered.content.music import TRACKS
 from starbound_remastered.content.sounds import SOUNDS
+from starbound_remastered.platform.process import lower_priority
 
 log = logging.getLogger(__name__)
 
@@ -65,10 +66,7 @@ def write(path: Path, data: bytes) -> None:
 
 def render_files(names: Iterable[str], cache_dir: str) -> None:
     """Render every name that has no cache file yet, in order (the entry point of the render process)."""
-    try:
-        os.nice(5)  # the game comes first
-    except (AttributeError, OSError):
-        pass
+    lower_priority()  # the game comes first
     root = Path(cache_dir)
     voices_ok = True
     for name in names:

@@ -89,3 +89,27 @@ The game looks for the pack in `$SBH_TEXTURE_PACK`, then in `<data dir>/textures
   1. Bump `__version__` in `starbound_remastered/__init__.py` and `version` in `pyproject.toml`.
   2. Add a `debian/changelog` entry (`dch -v <version>`).
   3. Update the release in the metainfo file.
+
+# Windows
+
+`.github/workflows/windows.yml` builds the Windows game on GitHub's machines (PyInstaller only builds for the system it
+runs on). Every push to `main` runs the tests, builds the game, installs it and checks that it draws, starts its
+helper processes and speaks. The run's **windows-game** artifact holds:
+
+- `StarboundHorizonsRemastered-<version>-windows-setup.exe`, the installer (for the current user, no administrator
+  rights);
+- `StarboundHorizonsRemastered-<version>-windows.zip`, the same game as a folder to unpack anywhere.
+
+To release a version, push a tag that matches `__version__`, such as `v1.10.1`: the files go on a draft GitHub release,
+to try on a real computer and then publish.
+
+To build on a Windows computer (Python 3.13; the installer also needs Inno Setup 6):
+
+```bat
+pip install -r requirements.txt pyinstaller==6.22.3
+pyinstaller --noconfirm packaging/windows/game.spec
+iscc /DVersion=1.10.1 packaging\windows\installer.iss
+```
+
+The high-resolution texture pack isn't included. A generated pack can be copied to
+`%APPDATA%\StarboundHorizonsRemastered\textures`. The files aren't signed, so Windows warns about an unknown publisher.

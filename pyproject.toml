@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "starbound-horizons-remastered"
-version = "1.10.0"
+version = "1.10.1"
 description = "Starbound Horizons Remastered: the 3D edition of Starbound Horizons (Pygame + ModernGL)"
 readme = "README.md"
 requires-python = ">=3.10"

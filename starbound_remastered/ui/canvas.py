@@ -313,10 +313,7 @@ def _make_panel(size: tuple[int, int], alpha: int, accent: Color, radius: int, g
     body = pygame.Surface((w, h), pygame.SRCALPHA)
     pygame.draw.rect(body, (*base, alpha), body.get_rect(), border_radius=radius)
     # Subtle vertical sheen.
-    sheen = pygame.Surface((1, 2), pygame.SRCALPHA)
-    sheen.set_at((0, 0), (90, 140, 200, 26))
-    sheen.set_at((0, 1), (0, 0, 0, 0))
-    sheen = pygame.transform.smoothscale(sheen, (w, h))
+    sheen = _ramp((w, h), (90, 140, 200, 26), (0, 0, 0, 0), False)
     mask = pygame.Surface((w, h), pygame.SRCALPHA)
     pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=radius)
     sheen.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
@@ -335,18 +332,27 @@ def _make_panel(size: tuple[int, int], alpha: int, accent: Color, radius: int, g
     return surf
 
 
+def _ramp(size: tuple[int, int], first: tuple, last: tuple, horizontal: bool) -> pygame.Surface:
+    """A smooth ramp between two RGBA colours. Not ``smoothscale`` from a two-pixel surface: pygame reads past
+    the end of sources that small, which crashed the game on Windows."""
+    w, h = max(1, size[0]), max(1, size[1])
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    n = w if horizontal else h
+    for i in range(n):
+        t = i / max(1, n - 1)
+        surf.fill([round(a + (b - a) * t) for a, b in zip(first, last)], (i, 0, 1, h) if horizontal else (0, i, w, 1))
+    return surf
+
+
 _GRADIENTS: dict[tuple, pygame.Surface] = {}
 
 
 def _gradient(size: tuple[int, int], color: tuple, a0: int, a1: int, horizontal: bool) -> pygame.Surface:
-    """A smooth alpha ramp, cached: rebuilding it with smoothscale each frame cost milliseconds."""
+    """A smooth alpha ramp, cached: rebuilding it each frame would cost milliseconds."""
     key = (size, color, a0, a1, horizontal)
     surf = _GRADIENTS.get(key)
     if surf is None:
-        tmp = pygame.Surface((2, 1) if horizontal else (1, 2), pygame.SRCALPHA)
-        tmp.set_at((0, 0), (*color, a0))
-        tmp.set_at((1, 0) if horizontal else (0, 1), (*color, a1))
-        surf = pygame.transform.smoothscale(tmp, (max(1, size[0]), max(1, size[1])))
+        surf = _ramp(size, (*color, a0), (*color, a1), horizontal)
         if len(_GRADIENTS) > 64:
             _GRADIENTS.clear()
         _GRADIENTS[key] = surf
