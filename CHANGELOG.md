@@ -2,7 +2,7 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
-## 1.11.0 — unreleased
+## 1.11.0 — 2026-12-26
 
 ### Added
 - **The fast graphics card on Windows.** On a PC with two GPUs the game now asks for the NVIDIA or AMD one, as it
