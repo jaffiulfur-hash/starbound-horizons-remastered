@@ -98,7 +98,10 @@ helper processes and speaks. The run's **windows-game** artifact holds:
 
 - `StarboundHorizonsRemastered-<version>-windows-setup.exe`, the installer (for the current user, no administrator
   rights);
-- `StarboundHorizonsRemastered-<version>-windows.zip`, the same game as a folder to unpack anywhere.
+- `StarboundHorizonsRemastered-<version>-windows.zip`, the same game as a folder to unpack anywhere, without the
+  high-resolution textures;
+- `StarboundHorizonsRemastered-<version>-windows-hd-textures.zip`, those textures for the zip version (the installer
+  has them, as an option).
 
 To release a version, open **Actions → Windows build → Run workflow** on GitHub, keep the branch on `main`, tick
 **Make a draft release** and run it. The files go on a draft release, to try on a real computer and then publish;
@@ -107,10 +110,12 @@ publishing makes the version's tag. Pushing a tag that matches `__version__`, su
 To build on a Windows computer (Python 3.13; the installer also needs Inno Setup 6):
 
 ```bat
-pip install -r requirements.txt pyinstaller==6.22.3
+pip install -r requirements.txt
+python packaging\windows\bootloader.py
+python -m starbound_remastered.gfx.packgen dist\textures
 pyinstaller --noconfirm packaging/windows/game.spec
-iscc /DVersion=1.10.1 packaging\windows\installer.iss
+iscc /DVersion=1.11.0 packaging\windows\installer.iss
 ```
 
-The high-resolution texture pack isn't included. A generated pack can be copied to
-`%APPDATA%\StarboundHorizonsRemastered\textures`. The files aren't signed, so Windows warns about an unknown publisher.
+`bootloader.py` installs PyInstaller with a program file that asks for the fast GPU on PCs with two; it needs Visual
+Studio's C++ build tools. The game also finds a texture pack in `%APPDATA%\StarboundHorizonsRemastered\textures`. The files aren't signed, so Windows warns about an unknown publisher.

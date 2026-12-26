@@ -1,3 +1,14 @@
+starbound-horizons-remastered (1.11.0) unstable; urgency=medium
+
+  * The texture pack draws and loads faster and fits the card's memory.
+  * Ray-traced sun shadows and reflections on RTX and similar cards
+    (needs the Python package "vulkan"; off by default).
+  * Settings show the graphics card in use; more GPUs are recognised.
+  * Windows: the game asks for the fast GPU, and the installer has the
+    high-resolution textures.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Sat, 26 Dec 2026 18:00:00 +0000
+
 starbound-horizons-remastered (1.10.1) unstable; urgency=medium
 
   * Collisions are worked out relative to each rock's own motion: ships in

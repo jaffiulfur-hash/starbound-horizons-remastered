@@ -17,13 +17,14 @@ GLSL helpers live here too:
 
 from __future__ import annotations
 
-import re
 import time
 from collections import deque
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import moderngl
+
+from starbound_remastered.core.gpu import is_integrated
 
 # Largest baked texture side per quality level (planets and surface materials).
 MAX_SIZE = {"low": 2048, "medium": 2048, "high": 4096, "ultra": 4096}
@@ -174,17 +175,6 @@ vec3 octa_decode(vec2 uv) {
 """
 
 
-_INTEGRATED = ("intel", "llvmpipe", "softpipe", "swiftshader", "radeon(tm) graphics", "radeon graphics",
-               "vega", "mali", "adreno", "powervr")
-
-
-def is_integrated(renderer: str) -> bool:
-    """Whether a GL_RENDERER string names an integrated (or software) GPU."""
-    name = renderer.lower()
-    discrete_intel = re.search(r"\barc\b", name) is not None  # Intel Arc cards are discrete
-    return any(tag in name for tag in _INTEGRATED) and not discrete_intel
-
-
 def max_size(quality: str, integrated: bool = False) -> int:
     """Largest baked texture side. Integrated GPUs stop at 2048 on high: 4K bakes take them half a minute
     and the extra texels cost frame time there; ``ultra`` still asks for 4K anywhere."""
@@ -204,8 +194,9 @@ def tiles(size: int, tile: int = TILE) -> Iterator[tuple[int, int, int, int]]:
 class Bakery:
     """Runs bake jobs within a measured per-frame GPU budget (see the module docstring)."""
 
-    def __init__(self, ctx: moderngl.Context | None) -> None:
+    def __init__(self, ctx: moderngl.Context | None, vram_mb: int = 0) -> None:
         self.ctx = ctx
+        self.vram_mb = vram_mb  # the GPU's own memory (0: unknown); the texture pack fits its sizes to it
         self.integrated = ctx is not None and is_integrated(ctx.info.get("GL_RENDERER", ""))
         self.jobs: deque[tuple[Any, Iterator[float]]] = deque()
         self.keys: set[Any] = set()

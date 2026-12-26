@@ -34,9 +34,49 @@ jobs:
       - run: pip install -r requirements-dev.txt pytest-xdist
       - run: python -m pytest -q -n 4 --dist worksteal
 
+  # Ray tracing on Mesa's software Vulkan and OpenGL (Windows machines here have neither).
+  raytracing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt"}
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 libgl1 mesa-vulkan-drivers libvulkan1 glslang-tools
+          pip install -q -r requirements-dev.txt
+          xvfb-run -a python -m pytest -q -rs tests/test_raytrace.py | tee log
+          if grep -q "no ray tracing here" log; then echo "::error::ray tracing was not tested"; exit 1; fi
+
+  # The high-resolution textures: made by the game's own code, drawn in software here, and kept until that code changes.
+  textures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: pack
+        with:
+          path: textures
+          key: textures-${{ hashFiles('starbound_remastered/gfx/packgen.py', 'starbound_remastered/gfx/materials.py', 'starbound_remastered/gfx/bake.py', 'starbound_remastered/gfx/texpack.py') }}
+      - uses: actions/setup-python@v7
+        if: steps.pack.outputs.cache-hit != 'true'
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt"}
+      - if: steps.pack.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 libgl1
+          pip install -q -r requirements.txt
+          xvfb-run -a python -m starbound_remastered.gfx.packgen textures
+      - run: du -sh textures && ls textures/*
+      - uses: actions/upload-artifact@v7
+        with: {name: textures, path: textures, compression-level: 1, retention-days: 3, if-no-files-found: error}
+
   build:
+    needs: textures
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       SBH_NO_DIALOGS: "1"
       SDL_AUDIODRIVER: dummy  # the machine has no sound card
@@ -47,7 +87,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt"}
-      - run: pip install -r requirements.txt pyinstaller==6.22.3
+      - run: pip install -r requirements.txt pefile
+      - name: PyInstaller, asking for the fast GPU
+        run: python packaging/windows/bootloader.py
+      - uses: actions/download-artifact@v8
+        with: {name: textures, path: dist/textures}
       - name: Build the game
         run: |
           pyinstaller --noconfirm packaging/windows/game.spec
@@ -55,6 +99,8 @@ jobs:
           $game = "dist/StarboundHorizonsRemastered"
           Copy-Item packaging/windows/README.txt $game/README.txt
           Copy-Item debian/copyright $game/LICENSES.txt
+          python -c "import pefile; e = [s.name.decode() for s in pefile.PE('$game/StarboundHorizons.exe').DIRECTORY_ENTRY_EXPORT.symbols if s.name]; print(e); assert {'NvOptimusEnablement', 'AmdPowerXpressRequestHighPerformance'} <= set(e)"
+          if ($LASTEXITCODE) { throw "the program doesn't ask for the fast GPU" }
           $version = python -c "import starbound_remastered as s; print(s.__version__)"
           "VERSION=$version" >> $env:GITHUB_ENV
           if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") {
@@ -62,15 +108,20 @@ jobs:
       - name: Zip and installer
         run: |
           Compress-Archive dist/StarboundHorizonsRemastered "dist/StarboundHorizonsRemastered-$env:VERSION-windows.zip"
+          7z a -tzip -mx=3 "dist/StarboundHorizonsRemastered-$env:VERSION-windows-hd-textures.zip" ./dist/textures | Select-Object -Last 3
+          if ($LASTEXITCODE) { exit 1 }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc /Qp "/DVersion=$env:VERSION" packaging\windows\installer.iss
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem dist -File | Format-Table Name, Length
+          if (Get-ChildItem dist -File | Where-Object Length -ge 2GB) { throw "too large for a GitHub release" }
       - uses: actions/upload-artifact@v7
         with:
           name: windows-game
           path: dist/*windows*
+          compression-level: 0
+          retention-days: 14
           if-no-files-found: error
 
       # Check the installed game, not the source: the installer runs, and the game draws, starts its helper
@@ -84,6 +135,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           7z x mesa.7z -omesa -y | Out-Null
           Copy-Item mesa/x64/opengl32.dll, mesa/x64/libgallium_wgl.dll "$env:RUNNER_TEMP\game"
+      - name: This machine's graphics
+        run: python -c "from starbound_remastered.core import gpu; [print(a) for a in gpu.windows_adapters()]"
       - name: Voices and sounds
         run: |
           $cache = "$env:RUNNER_TEMP\audio\cache\audio"; mkdir $cache -Force | Out-Null
@@ -100,9 +153,22 @@ jobs:
           if ($p.ExitCode) { throw "game: $($p.ExitCode)" }
           if (-not (Select-String -Quiet "reversed-Z, 32-bit" "$env:RUNNER_TEMP\data\logs\starbound.log")) { throw "reversed-Z depth is off" }
           if (Select-String -Quiet "Compressed textures unavailable|rendering in a thread|Traceback" "$env:RUNNER_TEMP\data\logs\starbound.log") { throw "see the log" }
+          if (-not (Select-String -Quiet "Texture pack detail layers loaded" "$env:RUNNER_TEMP\data\logs\starbound.log")) { throw "the HD textures did not load" }
           $sounds = @(Get-ChildItem "$env:RUNNER_TEMP\data\cache\audio\*.pcm").Count
           "$sounds sounds made by the helper process"
           if (-not $sounds) { throw "the sound helper made nothing" }
+      # Ray tracing in the packaged game. With no graphics card it can only report why it is off, but it must get as far
+      # as asking the driver: a missing Python module would be a packaging mistake.
+      - name: Ray tracing falls back
+        run: |
+          python -c "import json, os, pathlib; p = pathlib.Path(os.environ['RUNNER_TEMP'], 'data', 'config.json'); c = json.loads(p.read_text('utf-8')); c['display']['ray_tracing'] = True; p.write_text(json.dumps(c), 'utf-8')"
+          $log = "$env:RUNNER_TEMP\data\logs\starbound.log"
+          $p = Start-Process "$env:RUNNER_TEMP\game\StarboundHorizons.exe" -ArgumentList "--data-dir","$env:RUNNER_TEMP\data","--quick-start","--windowed","--size","640x360","--max-frames","60" -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "the game did not finish" }
+          Select-String "Ray tracing" $log
+          if ($p.ExitCode) { throw "game: $($p.ExitCode)" }
+          if (-not (Select-String -Quiet "Ray tracing" $log)) { throw "ray tracing was never tried" }
+          if (Select-String -Quiet "Ray tracing.*(No module named|could not start)" $log) { throw "see the log" }
       - name: Screens (terrain workers included)
         run: |
           $p = Start-Process "$env:RUNNER_TEMP\game\StarboundHorizons.exe" -ArgumentList "--smoke","--out","$pwd\check","--size","640x360","--only","title","flight","station","sol_earth","sol_moon" -PassThru
@@ -115,7 +181,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main')
-    needs: [test, build]
+    needs: [test, raytracing, build]
     runs-on: ubuntu-latest
     permissions: {contents: write}
     steps:

@@ -2,6 +2,27 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
+## 1.11.0 — 2026-12-26
+
+### Added
+- **The fast graphics card on Windows.** On a PC with two GPUs the game now asks for the NVIDIA or AMD one, as it
+  already did for NVIDIA on Linux. Settings → Graphics shows the card in use, F3 adds its memory and driver, and the
+  title screen says so when Windows still picked the slower one.
+- **The high-resolution texture pack comes with the Windows installer** (and as a second zip for the portable version).
+
+- **Ray tracing** for NVIDIA RTX and other cards that can: ships, stations and rocks cast real sun shadows on each other
+  and mirror each other in metal and gloss. Settings → Graphics → Ray tracing; off at first. It works through Vulkan
+  beside the game's OpenGL, and switches itself off if anything goes wrong.
+
+### Changed
+- **The cinematic sky looks like our own.** Instead of large pink and violet clouds everywhere: dark space crossed by
+  the Milky Way as long exposures show it, with its warm core, dark dust lanes and small nebulae along the band.
+- **The texture pack is much lighter.** Planets and asteroids skip the texture reads that barely show: in a software
+  test the planet shader took 63% less time and the rock shader 32% less, for the same picture. The textures come
+  into use almost at once and sharpen as they load, uploads no longer make the driver wait, and their sizes fit the
+  card's memory (8K hulls need an 8 GB card).
+- Integrated AMD and Intel GPUs are recognised by their Windows names too, and get settings that suit them.
+
 ## 1.10.1 — 2026-12-26
 
 ### Added

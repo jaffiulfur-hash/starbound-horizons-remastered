@@ -34,11 +34,13 @@ GL_LINEAR = 0x2601
 GL_LINEAR_MIPMAP_LINEAR = 0x2703
 GL_REPEAT = 0x2901
 GL_PIXEL_UNPACK_BUFFER = 0x88EC
+GL_STREAM_DRAW = 0x88E0
 GL_UNPACK_ALIGNMENT = 0x0CF5
 GL_UNPACK_ROW_LENGTH = 0x0CF2
 GL_ACTIVE_TEXTURE = 0x84E0
 GL_TEXTURE_BINDING_2D_ARRAY = 0x8C1D
 GL_NO_ERROR = 0
+UPLOAD_UNIT = 40  # a texture unit nothing draws with (OpenGL 3.3 has at least 48)
 
 _SIGNATURES: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "glGenTextures": (None, (ctypes.c_int, ctypes.POINTER(ctypes.c_uint))),
@@ -48,9 +50,13 @@ _SIGNATURES: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "glTexParameteri": (None, (ctypes.c_uint, ctypes.c_uint, ctypes.c_int)),
     "glTexParameterf": (None, (ctypes.c_uint, ctypes.c_uint, ctypes.c_float)),
     "glBindBuffer": (None, (ctypes.c_uint, ctypes.c_uint)),
+    "glGenBuffers": (None, (ctypes.c_int, ctypes.POINTER(ctypes.c_uint))),
+    "glDeleteBuffers": (None, (ctypes.c_int, ctypes.POINTER(ctypes.c_uint))),
+    "glBufferData": (None, (ctypes.c_uint, ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint)),
     "glPixelStorei": (None, (ctypes.c_uint, ctypes.c_int)),
     "glGetIntegerv": (None, (ctypes.c_uint, ctypes.POINTER(ctypes.c_int))),
     "glGetError": (ctypes.c_uint, ()),
+    "glFinish": (None, ()),
     "glCompressedTexImage3D": (None, (ctypes.c_uint, ctypes.c_int, ctypes.c_uint, ctypes.c_int, ctypes.c_int,
                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p)),
     "glCompressedTexSubImage3D": (None, (ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
@@ -166,6 +172,7 @@ class CompressedArray:
         self.size, self.layers, self.levels = size, layers, levels
         self.bytes = sum(level_bytes(size, i, layers) for i in range(levels))
         self.error = 0  # the first GL error an upload raised
+        self._pbo = 0  # the upload buffer, while filling
         self._drain()
         tex = ctypes.c_uint(0)
         g.glGenTextures(1, ctypes.byref(tex))
@@ -206,26 +213,49 @@ class CompressedArray:
         gl().glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, ctypes.byref(value))
         return value.value
 
-    def write(self, level: int, layer: int, y: int, rows: int, data: bytes | memoryview) -> None:
+    def write(self, level: int, layer: int, y: int, rows: int, data: bytes, verify: bool = True) -> None:
         """Fill ``rows`` texel rows (a multiple of 4, or the rest of a small level) from row ``y`` of one
-        level of one layer with RGTC2 blocks."""
+        level of one layer with RGTC2 blocks.
+
+        The data goes through a pixel buffer, so the driver copies it to the GPU on its own time. Nothing is
+        read back from OpenGL (each such call makes the driver catch up first), except the error check with
+        ``verify``: a stream asks for it once per level."""
         g = gl()
         s = level_size(self.size, level)
         expected = (s // 4) * (rows // 4) * 16
         if len(data) != expected or y % 4 or rows % 4:
             raise ValueError(f"bad compressed rows: {len(data)} bytes for {rows} rows of {s}")
-        buffer = (ctypes.c_char * len(data)).from_buffer_copy(data) if isinstance(data, bytes) else \
-            (ctypes.c_char * len(data)).from_buffer(data)
-        self._drain()
-        previous = self._bound()
-        g.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
+        if verify:
+            self._drain()
+        if not self._pbo:
+            name = ctypes.c_uint(0)
+            g.glGenBuffers(1, ctypes.byref(name))
+            self._pbo = name.value
+        g.glActiveTexture(GL_TEXTURE0 + UPLOAD_UNIT)
         g.glBindTexture(GL_TEXTURE_2D_ARRAY, self.glo)
+        g.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, self._pbo)
+        g.glBufferData(GL_PIXEL_UNPACK_BUFFER, len(data), data, GL_STREAM_DRAW)  # fresh storage: never waits
         g.glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY, level, 0, y, layer, s, rows, 1, GL_COMPRESSED_RG_RGTC2,
-                                    len(data), ctypes.cast(buffer, ctypes.c_void_p))
-        error = g.glGetError()
-        g.glBindTexture(GL_TEXTURE_2D_ARRAY, previous)
-        if error != GL_NO_ERROR and not self.error:
-            self.error = error
+                                    len(data), None)
+        g.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
+        if verify:
+            error = g.glGetError()
+            if error != GL_NO_ERROR and not self.error:
+                self.error = error
+
+    def finish(self) -> None:
+        """The array is full: free the upload buffer."""
+        if self._pbo:
+            name = ctypes.c_uint(self._pbo)
+            gl().glDeleteBuffers(1, ctypes.byref(name))
+            self._pbo = 0
+
+    def set_base_level(self, level: int) -> None:
+        """Sample from ``level`` down: the larger levels aren't filled yet."""
+        g = gl()
+        g.glActiveTexture(GL_TEXTURE0 + UPLOAD_UNIT)
+        g.glBindTexture(GL_TEXTURE_2D_ARRAY, self.glo)
+        g.glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, level)
 
     def set_anisotropy(self, anisotropy: float) -> None:
         g = gl()
@@ -246,6 +276,7 @@ class CompressedArray:
             raise OSError(f"compressed texture upload failed (GL error 0x{self.error:x})")
 
     def release(self) -> None:
+        self.finish()
         if self.glo:
             tex = ctypes.c_uint(self.glo)
             gl().glDeleteTextures(1, ctypes.byref(tex))

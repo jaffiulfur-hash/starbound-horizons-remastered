@@ -39,7 +39,7 @@ class TitleBackdrop:
         if r.astronomical:
             r.sol_sky(view)  # the real sky: the scene is staged near the Sun
         else:
-            r.sky(view, 17, ("indigo", "nebula_pink"), 1.25)
+            r.sky(view, 88, ("indigo", "nebula_pink"), 1.25)  # a sky with its core behind the ship
         r.star((-9000.0, 3500.0, 6000.0), 380.0, "gold", "amber", 3)
         r.planet(self.giant, 11, 900.0, (1500.0, -500.0, -3600.0), t * 0.01, 0.42)
         r.planet(self.moon, 4242, 60.0, (380.0, 160.0, -1500.0), t * 0.02, 0.2)
@@ -192,6 +192,9 @@ class TitleScene(MenuScene):
         rect = self.panel_rect(c)
         rect.y = max(rect.y, y + c.px(270))
         self._draw_menu_panel(c, rect)
+        if self.app.gpu_notice:
+            c.paragraph(self.app.gpu_notice, pygame.Rect(c.width - c.px(588), c.px(28), c.px(560), c.px(120)), 16,
+                         UI["warning"])
         c.text(f"{GAME_TITLE} {__version__}", (c.width - c.px(28), c.height - c.px(36)), 14, UI["text_dim"],
                align="right")
         footer_hint(c, [("↑↓", "choose"), ("Enter", "select"), ("F11", "fullscreen"), ("F3", "diagnostics")],

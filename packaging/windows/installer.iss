@@ -1,5 +1,6 @@
 ; Inno Setup: the Windows installer. Installs for the current user, so it needs no administrator rights.
-;   iscc /DVersion=1.10.1 packaging\windows\installer.iss
+;   iscc /DVersion=1.11.0 packaging\windows\installer.iss
+; The HD textures come from dist\textures (gfx/packgen.py makes them).
 #ifndef Version
   #error Pass the version: /DVersion=x.y.z
 #endif
@@ -22,9 +23,20 @@ SetupIconFile=game.ico
 UninstallDisplayIcon={app}\StarboundHorizons.exe
 OutputDir=..\..\dist
 OutputBaseFilename=StarboundHorizonsRemastered-{#Version}-windows-setup
-Compression=lzma2/max
+Compression=lzma2/normal
+LZMAUseSeparateProcess=yes
+LZMANumBlockThreads=4
 SolidCompression=yes
 WizardStyle=modern
+
+[Types]
+Name: full; Description: "With the high-resolution textures"
+Name: compact; Description: "Without them (saves 2.4 GB)"
+Name: custom; Description: "Custom"; Flags: iscustom
+
+[Components]
+Name: game; Description: "The game"; Types: full compact custom; Flags: fixed
+Name: textures; Description: "High-resolution textures"; Types: full
 
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -34,7 +46,8 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
-Source: "..\..\dist\StarboundHorizonsRemastered\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\..\dist\StarboundHorizonsRemastered\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; Components: game
+Source: "..\..\dist\textures\*"; DestDir: "{app}\textures"; Flags: recursesubdirs ignoreversion; Components: textures
 
 [Icons]
 Name: "{autoprograms}\{#Game}"; Filename: "{app}\StarboundHorizons.exe"

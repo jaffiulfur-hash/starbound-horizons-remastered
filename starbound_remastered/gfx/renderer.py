@@ -24,9 +24,10 @@ from typing import Any
 import moderngl
 import numpy as np
 
+from starbound_remastered.core import gpu
 from starbound_remastered.core.config import detail
 from starbound_remastered.core.rng import rng_for
-from starbound_remastered.gfx import depth, mathx, meshes, shaders, starfx, texpack
+from starbound_remastered.gfx import depth, mathx, meshes, raytrace, shaders, starfx, texpack
 from starbound_remastered.gfx.bake import Bakery
 from starbound_remastered.gfx.planetmaps import PlanetAtlas
 from starbound_remastered.gfx.camera import FrameView
@@ -88,6 +89,12 @@ def mat3_bytes(m: mathx.Mat4) -> bytes:
     return array("f", (m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10])).tobytes()
 
 
+def rock_matrix(x: float, y: float, z: float, size: float, yaw: float, tilt: float) -> mathx.Mat4:
+    """The placement ``shaders.ROCK_VS`` gives a rock, as a matrix."""
+    cy, sy, ct, st = math.cos(yaw) * size, math.sin(yaw) * size, math.cos(tilt), math.sin(tilt)
+    return (cy, 0.0, -sy, 0.0, sy * st, ct * size, cy * st, 0.0, sy * ct, -st * size, cy * ct, 0.0, x, y, z, 1.0)
+
+
 class LRU(OrderedDict):
     def __init__(self, limit: int, on_evict: Callable[[Any], None]) -> None:
         super().__init__()
@@ -139,8 +146,9 @@ class DetailTextures:
         if sets is None:
             self.release()
             return False
-        size = min(self.size_for(detail(config, "texture_quality"), self.bakery.integrated), *(sf.size for sf in sets))
-        if size != self.size and size != self.loading:
+        size = min(self.size_for(detail(config, "texture_quality"), self.bakery.integrated,
+                                 self.bakery.vram_mb), *(sf.size for sf in sets))
+        if size != (self.loading or self.size):
             self.bakery.cancel(lambda key: key == self.key)
             self.loading = size
             self.bakery.add(self.key, self._load(sets, size))
@@ -154,31 +162,45 @@ class DetailTextures:
         from starbound_remastered.gfx import gltex, texpack
 
         arrays: list[Any] = []
+
+        def ready(level: int) -> None:
+            now = texpack.level_size(size, level)
+            if self.arrays is None or self.arrays[0] is not arrays[0]:
+                if now < self.size and level:
+                    return  # the size in use is still the sharper one
+                self._drop()
+                self.arrays = (arrays[0], arrays[1])
+            self.size = now
+
+        complete = False
         try:
             levels = texpack.mip_levels(size)
-            arrays = [gltex.CompressedArray(size, len(sets), levels, 8.0) for _ in range(2)]
-            done: list[bool] = []
-            yield from texpack.stream((arrays[0], arrays[1]), sets, size, done)
-            arrays[0].check()
-            self.release()
-            self.arrays = (arrays[0], arrays[1])
-            self.size = size
-            arrays = []
+            for _ in range(2):
+                arrays.append(gltex.CompressedArray(size, len(sets), levels, 8.0))
+            yield from texpack.stream((arrays[0], arrays[1]), sets, size, ready)
+            complete = True
             log.info("Texture pack %s layers loaded at %d px", self.key.removeprefix("texpack-"), size)
         except Exception as error:  # noqa: BLE001 - the pack is an extra
             log.warning("Texture pack detail layers unavailable: %s", error)
             self.failed = True
         finally:
             self.loading = 0
-            for a in arrays:
-                a.release()
+            if not complete:  # failed, or cancelled for another size
+                if self.arrays is not None and arrays and self.arrays[0] is arrays[0]:
+                    self.arrays, self.size = None, 0
+                for a in arrays:
+                    a.release()
 
-    def release(self) -> None:
+    def _drop(self) -> None:
         if self.arrays is not None:
             for a in self.arrays:
                 a.release()
             self.arrays = None
             self.size = 0
+
+    def release(self) -> None:
+        self.bakery.cancel(lambda key: key == self.key)
+        self._drop()
 
 
 class GpuMesh:
@@ -193,6 +215,10 @@ class GpuMesh:
         for name, prog in programs.items():
             self.vaos[name] = ctx.vertex_array(prog, [(self.vbo, *layout(prog))], index_buffer=self.ibo,
                                                index_element_size=4)
+
+    def geometry(self) -> tuple[bytes, bytes]:
+        """The vertices and indices (for ray tracing, which keeps its own copy)."""
+        return self.vbo.read(), self.ibo.read()
 
     def render(self, program: str = "mesh") -> None:
         self.vaos[program].render(moderngl.TRIANGLES, vertices=self.count)
@@ -218,12 +244,9 @@ def layout(prog: moderngl.Program) -> tuple:
 
 
 SKY_FACE = {"low": 512, "medium": 1024, "high": 1024, "ultra": 1536}  # baked sky cubemap face size
-#: The cinematic style's painted sky: a finer bake, its nebulae brighter, its band brighter, its wash on, and the
+#: The cinematic style's sky: a finer bake, and the
 #: real sky's diffuse light (in the Solar System) and deep-sky objects brought out like a long exposure.
 CINEMATIC_SKY_FACE = {"low": 768, "medium": 1024, "high": 1536, "ultra": 2048}
-DRAMATIC_NEBULA = 2.2
-DRAMATIC_BAND = 2.6
-DRAMATIC_HAZE = 1.0
 CINEMATIC_REAL_SKY_GAIN = 2.5
 CINEMATIC_DEEP_SKY_GAIN = 12.0
 
@@ -240,37 +263,52 @@ def _perp(v: tuple[float, float, float], rng: random.Random) -> tuple[float, flo
 
 def sky_layout(seed: int, dramatic: bool = False) -> dict[str, Any]:
     """Where the galaxy band, nebulae, far galaxies and the nebulae's young stars sit in a seed's sky.
-    ``dramatic`` (the cinematic style): more and larger nebulae, spread over the whole sky, and a brighter band,
-    so every view of space has some; the same seed keeps the same band and first nebulae."""
+    ``dramatic`` (the cinematic style): our own sky's look in a long exposure, a bright band with small nebulae
+    along it, placed where the cameras look."""
     rng = random.Random(seed * 7919 + 0x5C1E5)
     pole = _unit(rng)
     centre = _perp(pole, rng)
+    real = random.Random(seed * 31337 + 0xD7A3A)
+    if dramatic:
+        # The cameras look along the flight plane and a little down: a band leaning 15 to 32 degrees from it, its
+        # core on the low side, crosses the view on most headings.
+        lean, turn, off = math.radians(real.uniform(15, 32)), real.uniform(-math.pi, math.pi), real.gauss(0.0, 0.3)
+        low = (math.cos(turn) * math.cos(lean), -math.sin(lean), math.sin(turn) * math.cos(lean))
+        pole = (math.cos(turn) * math.sin(lean), math.cos(lean), math.sin(turn) * math.sin(lean))
+        across = meshes._cross(pole, low)
+        centre = meshes._norm(tuple(a * math.cos(off) + b * math.sin(off) for a, b in zip(low, across)))
     side = meshes._cross(pole, centre)
     nebulae = []
     hot = []
-    count = rng.choice((2, 3, 3, 4))
-    extra = random.Random(seed * 31337 + 0xD7A3A)
+
+    def towards(lon: float, lat: float) -> tuple[float, float, float]:
+        return meshes._norm(tuple(centre[k] * math.cos(lon) * math.cos(lat) + side[k] * math.sin(lon) * math.cos(lat)
+                                  + pole[k] * math.sin(lat) for k in range(3)))  # type: ignore[arg-type]
+
+    # Emission nebulae are star-forming regions: near the galactic plane.
+    for i in range(rng.choice((2, 3, 3, 4))):
+        d = towards(rng.uniform(-math.pi, math.pi), rng.gauss(0.0, 0.12))
+        radius = rng.uniform(0.18, 0.42) if i else rng.uniform(0.35, 0.6)
+        nebulae.append((d, radius, (rng.random(), rng.uniform(0.2, 1.0), rng.uniform(0.3, 1.0), rng.uniform(0, 40))))
+        for _ in range(rng.randint(1, 3)):
+            off = _perp(d, rng)
+            spread = rng.uniform(0, radius * 0.4)
+            hot.append((meshes._norm(tuple(d[k] + off[k] * spread for k in range(3))),  # type: ignore[arg-type]
+                        rng.uniform(0.004, 0.012)))
     if dramatic:
-        count = extra.randint(6, shaders.SKY_NEBULAE)
-    for i in range(count):
-        # Emission nebulae are star-forming regions: near the galactic plane (in the dramatic sky, every
-        # other one away from it too).
-        lon = rng.uniform(-math.pi, math.pi) if i < 4 else extra.uniform(-math.pi, math.pi)
-        lat = rng.gauss(0.0, 0.12) if i < 4 else extra.uniform(-0.9, 0.9)
-        if dramatic and i % 2 == 1:
-            lat = extra.uniform(-1.2, 1.2)
-        d = meshes._norm(tuple(centre[k] * math.cos(lon) * math.cos(lat) + side[k] * math.sin(lon) * math.cos(lat)
-                               + pole[k] * math.sin(lat) for k in range(3)))  # type: ignore[arg-type]
-        src = rng if i < 4 else extra
-        radius = src.uniform(0.18, 0.42) if i else src.uniform(0.35, 0.6)
-        if dramatic:
-            radius *= 1.45
-        nebulae.append((d, radius, (src.random(), src.uniform(0.2, 1.0), src.uniform(0.3, 1.0), src.uniform(0, 40))))
-        for _ in range(src.randint(1, 3)):
-            off = _perp(d, src)
-            spread = src.uniform(0, radius * 0.4)
-            star = meshes._norm(tuple(d[k] + off[k] * spread for k in range(3)))  # type: ignore[arg-type]
-            hot.append((star, src.uniform(0.004, 0.012)))
+        # As from Earth: small ones strung along the band, most of them towards the centre (the Lagoon, the Eagle,
+        # Carina), and one wide, faint one off the plane (Orion's).
+        nebulae, hot = [], []
+        for i in range(real.randint(6, shaders.SKY_NEBULAE)):
+            if i:
+                d = towards(real.gauss(0.0, 0.9), real.gauss(0.0, 0.05))
+                radius = real.uniform(0.02, 0.075)
+            else:
+                d = towards(math.pi + real.uniform(-0.6, 0.6), real.choice((-1, 1)) * real.uniform(0.25, 0.4))
+                radius = 0.15
+            nebulae.append((d, radius, (real.uniform(0.35, 1.0), real.uniform(0.2, 0.8), real.uniform(0.3, 1.0),
+                                        real.uniform(0, 40))))
+            hot.append((d, real.uniform(0.002, 0.004)))
     galaxies = []
     wanted = rng.randint(3, shaders.SKY_GALAXIES)
     for _ in range(64):
@@ -283,7 +321,7 @@ def sky_layout(seed: int, dramatic: bool = False) -> dict[str, Any]:
                                                        rng.uniform(0.5, 1.2), 1.0 if rng.random() < 0.6 else 0.0)))
     return {"pole": pole, "centre": centre, "nebulae": nebulae[:shaders.SKY_NEBULAE],
             "galaxies": galaxies[:shaders.SKY_GALAXIES], "hot": hot[:shaders.SKY_HOT_STARS],
-            "band": rng.uniform(0.8, 1.25) * (DRAMATIC_BAND if dramatic else 1.0)}
+            "band": rng.uniform(0.8, 1.25)}
 
 
 def sky_stars(seed: int, layout: dict[str, Any], count: int) -> array:
@@ -349,10 +387,21 @@ class Renderer:
         self.lit_programs = (self.mesh_prog, self.rock_prog, self.planet_prog, self.terrain_prog)
 
         self.models: dict[Any, GpuMesh] = {}
-        self.dynamic_models = LRU(48, lambda m: m.release())
+        self.dynamic_models = LRU(48, self._drop_mesh)
         sphere = meshes.uv_sphere(48, 96)
         self.sphere = GpuMesh(ctx, sphere, {"planet": self.planet_prog, "atmo": self.atmo_prog,
                                             "star": self.star_prog, "mesh": self.mesh_prog})
+        self.raytracer: raytrace.RayTracer | None = None
+        self._raytrace_failed = False
+        self._tracing = False  # this frame's models are queued, to be traced and drawn by finish()
+        self._model_queue: list[tuple] = []
+        self._light = DEEP_SPACE_LIGHT
+        self._ambient = (SPACE_SKY, SPACE_GROUND)
+        self.trace_shadows = True  # for this frame: False where the light isn't outside (see begin)
+        for p in (self.mesh_prog, self.rock_prog):
+            set_uniform(p, "u_rt", 0.0)
+            set_uniform(p, "u_rt_light", raytrace.UNITS[0])
+            set_uniform(p, "u_rt_reflect", raytrace.UNITS[1])
         self.rocks = []
         for v in range(ROCK_VARIANTS):
             data = meshes.asteroid(1000 + v * 7919, detail=3)
@@ -450,7 +499,8 @@ class Renderer:
         self.view: FrameView | None = None
         self.extras: list[Any] = []
         # Baked textures: planet maps now, surface materials through the terrain painter.
-        self.bakery = Bakery(ctx)
+        self.gpu = gpu.current(ctx)
+        self.bakery = Bakery(ctx, self.gpu.vram_mb)
         self.planet_maps = PlanetAtlas(ctx, self.bakery, detail(config, "texture_quality"))
         self.detail = DetailTextures(self.bakery)
         self.globe = DetailTextures(self.bakery, texpack.GLOBE_LAYERS, GLOBE_UNITS, texpack.globe_size, "texpack-globe")
@@ -458,7 +508,13 @@ class Renderer:
             set_uniform(self.planet_prog, name, unit)
 
     # Lifetime ------------------------------------------------------------------------------------------
+    def _drop_mesh(self, mesh: GpuMesh) -> None:
+        if self.raytracer is not None:
+            self.raytracer.forget(mesh)
+        mesh.release()
+
     def release(self) -> None:
+        self._stop_raytracing()
         for extra in self.extras:
             extra.release()
         self.extras = []
@@ -529,6 +585,10 @@ class Renderer:
             sky = self.space_ambient[0]
         if ground is None:
             ground = self.space_ambient[1]
+        self._draw_queue()  # normally empty: finish() drew it
+        self._tracing = self._raytracing_on()
+        self._ambient = (sky, ground)
+        self.trace_shadows = True
         self.view = view
         self.planet_maps.quality = detail(self.config, "texture_quality")
         self.time = time
@@ -572,6 +632,7 @@ class Renderer:
         self.ctx.disable(moderngl.BLEND)
 
     def set_light(self, direction: tuple[float, float, float], color: tuple[float, float, float]) -> None:
+        self._light = (direction, color)
         for p in (*self.lit_programs, self.atmo_prog, self.disc_prog):
             set_uniform(p, "u_light_dir", direction)
             set_uniform(p, "u_light_color", color)
@@ -579,6 +640,9 @@ class Renderer:
     def finish(self) -> None:
         """Draw everything deferred (transparent and additive passes), in order."""
         ctx = self.ctx
+        traced = self._tracing and self._trace()
+        self._draw_queue()
+        self._tracing = False
         ctx.disable(moderngl.CULL_FACE)
         ctx.enable(moderngl.BLEND | moderngl.DEPTH_TEST)
         fbo = ctx.fbo
@@ -587,10 +651,81 @@ class Renderer:
             draw()
         self._deferred = []
         self.flush_rocks()
+        if traced:
+            self._set_traced(0.0)
         self._flush_fx()
         fbo.depth_mask = True
         self._flush_soft()
         ctx.disable(moderngl.BLEND | moderngl.DEPTH_TEST | moderngl.CULL_FACE)
+
+    # Ray tracing ------------------------------------------------------------------------------------------
+    def _raytracing_on(self) -> bool:
+        if not getattr(self.config, "ray_tracing", False):
+            if self.raytracer is not None:
+                self._stop_raytracing()
+            return False
+        if self.raytracer is None and not self._raytrace_failed:
+            self.raytracer = raytrace.create(self.ctx.extensions)
+            self._raytrace_failed = self.raytracer is None
+        return self.raytracer is not None
+
+    def _stop_raytracing(self) -> None:
+        if self.raytracer is not None:
+            tracer, self.raytracer = self.raytracer, None
+            tracer.release()
+
+    def _set_traced(self, value: float) -> None:
+        for p in (self.mesh_prog, self.rock_prog):
+            set_uniform(p, "u_rt", value)
+
+    def _trace(self) -> bool:
+        """Trace the queued models and rocks. Any failure turns ray tracing off, not the game."""
+        x, y, w, h = self.ctx.viewport
+        if self.view is None or self.raytracer is None or (x, y) != (0, 0):
+            return False
+        items = [raytrace.Instance(mesh, mesh.geometry, matrix, tint, True,
+                                   tuple(c * gain for c in emissive), *light)
+                 for light, (mesh, matrix, tint, emissive, gain, *_) in self._model_queue]
+        for v, inst in enumerate(self._rock_batches):
+            for i in range(0, len(inst), 10):
+                px, py, pz, size, yaw, tilt, _, *color = inst[i:i + 10]
+                items.append(raytrace.Instance(("rock", v), lambda v=v: self._rock_geometry(v),
+                                               rock_matrix(px, py, pz, size, yaw, tilt), tuple(color), False,
+                                               (0.0, 0.0, 0.0), *self._light))
+        if not items:
+            return False
+        try:
+            self.raytracer.trace(self.view, (w, h), items, *self._ambient, self.trace_shadows)
+        except Exception as error:  # noqa: BLE001 - driver errors of every kind
+            log.exception("Ray tracing stopped")
+            raytrace.unavailable = f"it stopped working ({type(error).__name__})"
+            self._raytrace_failed = True
+            try:
+                self._stop_raytracing()
+            except Exception:  # noqa: BLE001
+                log.exception("Ray tracing did not shut down cleanly")
+            return False
+        self._set_traced(1.0)
+        return True
+
+    def _rock_geometry(self, variant: int) -> tuple[bytes, bytes]:
+        vbo, ibo, _ = self.rocks[variant]
+        return vbo.read(), ibo.read()
+
+    def _draw_queue(self) -> None:
+        if not self._model_queue:
+            return
+        queue, self._model_queue = self._model_queue, []
+        self.ctx.enable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
+        self.ctx.disable(moderngl.BLEND)
+        after = current = self._light
+        for light, args in queue:
+            if light != current:
+                self.set_light(*light)
+                current = light
+            self._draw_model(*args)
+        if current != after:
+            self.set_light(*after)
 
     def glow_cloud(self, key: Any, puffs: Any, focus: tuple[float, float], radius: float, gain: float) -> None:
         """A large static set of soft glows, kept on the GPU under ``key``.
@@ -825,7 +960,7 @@ class Renderer:
         p = self.sky_prog
         quality = detail(self.config, "star_density")
         layout = sky_layout(seed, dramatic)
-        set_uniform(p, "u_haze", DRAMATIC_HAZE if dramatic else 0.0)
+        set_uniform(p, "u_real", 1.0 if dramatic else 0.0)
         set_uniform(p, "u_tan", (1.0, 1.0))
         set_uniform(p, "u_seed", float(seed % 997) * 0.37)
         set_uniform(p, "u_gal_pole", layout["pole"])
@@ -852,8 +987,7 @@ class Renderer:
         self.star_vbo.write(sky_stars(seed, layout, STAR_COUNT).tobytes())
         set_uniform(p, "u_neb_a", linear(nebula[0], 0.09))
         set_uniform(p, "u_neb_b", linear(nebula[1], 0.06))
-        set_uniform(p, "u_neb_strength", (strength if self.config.quality != "low" else strength * 0.6)
-                    * (DRAMATIC_NEBULA if dramatic else 1.0))
+        set_uniform(p, "u_neb_strength", (strength if self.config.quality != "low" else strength * 0.6))
         for face, (forward, right, up) in enumerate(self._CUBE_FACES):
             set_uniform(p, "u_forward", forward)
             set_uniform(p, "u_right", right)
@@ -867,7 +1001,7 @@ class Renderer:
         self.sky_cube.build_mipmaps()
         self.sky_cube.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
         a, b = linear(nebula[0], 1.0), linear(nebula[1], 1.0)
-        k = min(1.0, strength)
+        k = min(1.0, strength) * (0.25 if dramatic else 1.0)  # little of the hint colours in that sky
         self.space_ambient = (tuple(s + 0.018 * k * c for s, c in zip(SPACE_SKY, a)),  # type: ignore[assignment]
                               tuple(g + 0.010 * k * c for g, c in zip(SPACE_GROUND, b)))
         self.draw_calls += 6
@@ -879,6 +1013,15 @@ class Renderer:
               panels: float | None = None) -> None:
         """Draw a mesh. ``panels`` overrides the mesh's hull plating (``meshes.PANELS``): the same station
         model as the Ninefold Bastion, say."""
+        args = (mesh, matrix, tint, emissive, emissive_gain, wear, flash, flash_color,
+                mesh.panels if panels is None else panels)
+        if self._tracing:
+            self._model_queue.append((self._light, args))
+        else:
+            self._draw_model(*args)
+
+    def _draw_model(self, mesh: GpuMesh, matrix: mathx.Mat4, tint: tuple, emissive: tuple, emissive_gain: float,
+                    wear: float, flash: float, flash_color: tuple, panels: float) -> None:
         p = self.mesh_prog
         set_uniform(p, "u_model", mathx.to_bytes(matrix))
         set_uniform(p, "u_tint", tint)
@@ -887,7 +1030,7 @@ class Renderer:
         set_uniform(p, "u_wear", wear)
         set_uniform(p, "u_flash", flash)
         set_uniform(p, "u_flash_color", flash_color)
-        set_uniform(p, "u_panels", mesh.panels if panels is None else panels)
+        set_uniform(p, "u_panels", panels)
         mesh.render("mesh")
         self.draw_calls += 1
         self.triangles += mesh.count // 3

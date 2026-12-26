@@ -94,6 +94,8 @@ uniform vec3 u_rim_color;     // cool silhouette light, tinted by the surroundin
 uniform float u_wrap;         // wrapped diffuse: how far light creeps past the terminator
 uniform float u_paint;        // 0..1: broad tonal bands in the diffuse ramp, warm terminator, coloured shade
 
+float g_sun = 1.0;            // how much of the light arrives (ray-traced shadows; see RAY_TRACED)
+
 vec3 shade(vec3 albedo, vec3 n, vec3 p, float metal, float rough, vec3 emissive) {
     vec3 v = normalize(u_eye - p);
     vec3 l = normalize(u_light_dir);
@@ -114,7 +116,7 @@ vec3 shade(vec3 albedo, vec3 n, vec3 p, float metal, float rough, vec3 emissive)
     // Highlights roll off instead of clipping: glints stay bright without burning a hole in the hull.
     spec /= 1.0 + max(spec.r, max(spec.g, spec.b)) * 0.06;
     // Diffuse is wrapped: light creeps a little past the terminator, which softens it.
-    float w = clamp((nl + u_wrap) / (1.0 + u_wrap), 0.0, 1.0);
+    float w = clamp((nl + u_wrap) / (1.0 + u_wrap), 0.0, 1.0) * g_sun;
     vec3 dif = (1.0 - F) * (1.0 - metal) * albedo;
     float up = n.y * 0.5 + 0.5;
     vec3 hemi = mix(u_ground_color, u_sky_color, up);
@@ -126,17 +128,44 @@ vec3 shade(vec3 albedo, vec3 n, vec3 p, float metal, float rough, vec3 emissive)
         w = mix(w, (floor(x) + smoothstep(0.3, 0.7, fract(x))) / 3.0, 0.16 * u_paint);
         dif *= mix(vec3(1.0), vec3(1.12, 0.98, 0.84), w * (1.0 - w) * 2.0 * u_paint);
     }
-    c += (dif * w + spec) * u_light_color;
+    c += (dif * w + spec * g_sun) * u_light_color;
     if (u_rim_color.b > 0.0) {
         // The unlit side picks up the cool colour of the surroundings instead of falling to black...
         c += u_rim_color * 0.22 * (1.0 - w) * u_paint * albedo * (1.0 - metal * 0.6);
         // ...and a soft fresnel band keeps silhouettes readable against dark space, stronger when backlit.
         float fr = smoothstep(0.45, 1.0, 1.0 - ndv);
         float back = clamp(dot(-v, l) * 0.5 + 0.5, 0.0, 1.0);
-        vec3 rim = fr * fr * (u_rim_color * (0.6 + 0.4 * up) + u_light_color * 0.1 * back * back * max(nl + 0.4, 0.0));
+        vec3 rim = fr * fr * (u_rim_color * (0.6 + 0.4 * up) + u_light_color * 0.1 * back * back * max(nl + 0.4, 0.0) * g_sun);
         c += rim * (0.35 + 0.65 * dot(albedo, vec3(0.33)) + metal * 0.3);
     }
     return c;
+}
+"""
+
+# Sun shadows and mirror images from gfx/raytrace.py, one texel per pixel. A pixel on an edge has parts of several
+# surfaces (MSAA) but only one was traced: use the neighbour at this surface's distance, or nothing.
+RAY_TRACED = """
+uniform float u_rt;               // 1 when this frame was ray traced
+uniform sampler2D u_rt_light;     // sunlight, distance from the eye (0 = nothing there)
+uniform sampler2D u_rt_reflect;   // reflected colour, 1 where something is reflected
+vec4 g_mirror = vec4(0.0);
+void ray_traced(vec3 p) {
+    float dist = distance(u_eye, p);
+    float slope = fwidth(dist);
+    if (u_rt < 0.5) return;
+    ivec2 c = ivec2(gl_FragCoord.xy), last = textureSize(u_rt_light, 0) - 1, at = c;
+    vec2 best = texelFetch(u_rt_light, c, 0).rg;
+    if (abs(best.g - dist) > slope + 0.002 * dist) {
+        const ivec2 STEP[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+        for (int i = 0; i < 4; i++) {
+            ivec2 q = clamp(c + STEP[i], ivec2(0), last);
+            vec2 s = texelFetch(u_rt_light, q, 0).rg;
+            if (abs(s.g - dist) < abs(best.g - dist)) { best = s; at = q; }
+        }
+        if (abs(best.g - dist) > slope * 3.0 + 0.01 * dist) return;
+    }
+    g_sun = best.r;
+    g_mirror = texelFetch(u_rt_reflect, at, 0);
 }
 """
 
@@ -165,9 +194,38 @@ void main() {
 }
 """
 
+PACK_DETAIL = """// Texture pack detail, projected three ways and blended by the weights w. A projection that would barely show
+// is skipped (most of a globe or a rock needs one of the three), which saves most of the texture reads. The
+// gradients are given because the reads sit in branches. L: albedo, H: height; returns the tangent-space bump.
+vec3 pack_detail(vec3 q, vec3 gx, vec3 gy, vec3 w, float layer, vec3 side, out float L, out float H) {
+    w = max(w - 0.04, 0.0);
+    w /= w.x + w.y + w.z;
+    vec3 bump = vec3(0.0);
+    vec2 lh = vec2(0.0);
+    if (w.x > 0.0) {
+        lh += textureGrad(u_detail_lh, vec3(q.zy, layer), gx.zy, gy.zy).rg * w.x;
+        vec2 t = textureGrad(u_detail_n, vec3(q.zy, layer), gx.zy, gy.zy).rg * 2.0 - 1.0;
+        bump += vec3(0.0, t.y, t.x) * (side.x * w.x);
+    }
+    if (w.y > 0.0) {
+        lh += textureGrad(u_detail_lh, vec3(q.xz, layer), gx.xz, gy.xz).rg * w.y;
+        vec2 t = textureGrad(u_detail_n, vec3(q.xz, layer), gx.xz, gy.xz).rg * 2.0 - 1.0;
+        bump += vec3(t.x, 0.0, t.y) * (side.y * w.y);
+    }
+    if (w.z > 0.0) {
+        lh += textureGrad(u_detail_lh, vec3(q.xy, layer), gx.xy, gy.xy).rg * w.z;
+        vec2 t = textureGrad(u_detail_n, vec3(q.xy, layer), gx.xy, gy.xy).rg * 2.0 - 1.0;
+        bump += vec3(t.x, t.y, 0.0) * (side.z * w.z);
+    }
+    L = lh.r;
+    H = lh.g;
+    return bump;
+}
+"""
+
 MESH_FS = """
 #version 330 core
-""" + NOISE + LIGHTING + """
+""" + NOISE + LIGHTING + RAY_TRACED + """
 uniform vec3 u_tint;           // multiplies albedo
 uniform vec3 u_emissive_color; // colour of emissive parts (engines, lights)
 uniform float u_emissive_gain;  // engines brighten with thrust
@@ -263,6 +321,7 @@ void main() {
     // Specular anti-aliasing: widen the highlight where the normal changes fast across a pixel.
     vec3 dn = fwidth(n);
     rough = sqrt(min(rough * rough + dot(dn, dn) * 0.5, 1.0));
+    ray_traced(v_pos);
     vec3 c = shade(albedo, n, v_pos, v_mat.x, rough, emissive);
     // Environment glint: metals and gloss pick up the sky/ground gradient and a soft image of the light.
     vec3 v = normalize(u_eye - v_pos);
@@ -275,7 +334,8 @@ void main() {
         vec3 sky = textureLod(u_env_cube, rd, 1.5 + rough * 6.0).rgb;
         env = mix(env, sky * 3.0 + env * 0.5, u_env);
     }
-    env += u_light_color * 0.06 * pow(max(dot(rd, normalize(u_light_dir)), 0.0), 6.0) * u_detail;
+    env += u_light_color * 0.06 * pow(max(dot(rd, normalize(u_light_dir)), 0.0), 6.0) * u_detail * g_sun;
+    env = mix(env, g_mirror.rgb, g_mirror.a * smoothstep(0.8, 0.4, rough));  // a real object is in the way
     c += env * (F0 + (1.0 - F0) * fres) * (1.0 - rough) * (1.0 - rough);
     c += u_flash_color * u_flash;
     f_color = vec4(c, 1.0);
@@ -322,7 +382,7 @@ void main() {
 
 ROCK_FS = """
 #version 330 core
-""" + NOISE + LIGHTING + """
+""" + NOISE + LIGHTING + RAY_TRACED + """
 in vec3 v_pos;
 in vec3 v_normal;
 in vec3 v_color;
@@ -336,7 +396,7 @@ uniform sampler2DArray u_detail_lh;  // texture pack detail layers (units 2, 3)
 uniform sampler2DArray u_detail_n;
 uniform float u_hd;
 out vec4 f_color;
-void main() {
+""" + PACK_DETAIL + """void main() {
     vec3 n = normalize(v_normal);
     float d = fbm(v_obj, 4);
     float speck = smoothstep(0.72, 0.8, vnoise(v_obj * 4.0));
@@ -348,15 +408,8 @@ void main() {
         w /= w.x + w.y + w.z;
         float layer = fract(v_seed * 3.7) < 0.5 ? 2.0 : 3.0;
         vec3 p = v_obj * 0.18;
-        vec4 lx = texture(u_detail_lh, vec3(p.zy, layer)), ly = texture(u_detail_lh, vec3(p.xz, layer));
-        vec4 lz = texture(u_detail_lh, vec3(p.xy, layer));
-        vec2 nx = texture(u_detail_n, vec3(p.zy, layer)).rg * 2.0 - 1.0;
-        vec2 ny = texture(u_detail_n, vec3(p.xz, layer)).rg * 2.0 - 1.0;
-        vec2 nz = texture(u_detail_n, vec3(p.xy, layer)).rg * 2.0 - 1.0;
-        float L = lx.r * w.x + ly.r * w.y + lz.r * w.z;
-        float H = lx.g * w.x + ly.g * w.y + lz.g * w.z;
-        vec3 bump = vec3(0.0, nx.y, nx.x) * sign(on.x) * w.x + vec3(ny.x, 0.0, ny.y) * sign(on.y) * w.y
-                  + vec3(nz.x, nz.y, 0.0) * sign(on.z) * w.z;
+        float L, H;
+        vec3 bump = pack_detail(p, dFdx(p), dFdy(p), w, layer, sign(on), L, H);
         albedo = mix(albedo, v_color * 0.95, 0.4) * (0.35 + 1.3 * L) * mix(0.6, 1.0, smoothstep(0.15, 0.6, H));
         n = normalize(n + v_rot * bump * 2.2);
     }
@@ -374,6 +427,7 @@ void main() {
         vec3 nb = abs(det) * n - grad;
         if (dot(nb, nb) > 1e-12) n = normalize(nb);
     }
+    ray_traced(v_pos);
     f_color = vec4(shade(albedo, n, v_pos, 0.0, 0.88 - speck * 0.4, vec3(0.0)), 1.0);
 }
 """
@@ -424,7 +478,7 @@ vec3 spin_y(vec3 d, float a) {
     float c = cos(a), s = sin(a);
     return vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
 }
-void main() {
+""" + PACK_DETAIL + """void main() {
     vec3 n0 = normalize(v_normal);
     vec3 d = normalize(v_dir);
     if (u_kind == 5) d = spin_y(d, u_time * 0.004 * sin(d.y * 7.0 + u_seed));  // bands drift apart
@@ -473,14 +527,8 @@ void main() {
                 w /= w.x + w.y + w.z;
                 vec3 q = od * 1.25 + 0.5;
                 vec3 qx = turn * ddx * 1.25, qy = turn * ddy * 1.25;
-                vec2 nx = textureGrad(u_detail_n, vec3(q.zy, layer_o), qx.zy, qy.zy).rg * 2.0 - 1.0;
-                vec2 ny = textureGrad(u_detail_n, vec3(q.xz, layer_o), qx.xz, qy.xz).rg * 2.0 - 1.0;
-                vec2 nz = textureGrad(u_detail_n, vec3(q.xy, layer_o), qx.xy, qy.xy).rg * 2.0 - 1.0;
-                float L = textureGrad(u_detail_lh, vec3(q.zy, layer_o), qx.zy, qy.zy).r * w.x
-                        + textureGrad(u_detail_lh, vec3(q.xz, layer_o), qx.xz, qy.xz).r * w.y
-                        + textureGrad(u_detail_lh, vec3(q.xy, layer_o), qx.xy, qy.xy).r * w.z;
-                vec3 on = vec3(0.0, nx.y, nx.x) * sign(od.x) * w.x + vec3(ny.x, 0.0, ny.y) * sign(od.y) * w.y
-                        + vec3(nz.x, nz.y, 0.0) * sign(od.z) * w.z;
+                float L, H;
+                vec3 on = pack_detail(q, qx, qy, w, layer_o, sign(od), L, H);
                 albedo *= max(0.25, 1.0 + (L - 0.5) * 2.0);
                 g -= transpose(turn) * on * 0.9;
             }
@@ -504,14 +552,8 @@ void main() {
                 float f = o == 0 ? 8.0 : 64.0;
                 vec3 q = d * f + float(o) * 0.37;
                 vec3 qx = ddx * f, qy = ddy * f;
-                vec2 nx = textureGrad(u_detail_n, vec3(q.zy, layer), qx.zy, qy.zy).rg * 2.0 - 1.0;
-                vec2 ny = textureGrad(u_detail_n, vec3(q.xz, layer), qx.xz, qy.xz).rg * 2.0 - 1.0;
-                vec2 nz = textureGrad(u_detail_n, vec3(q.xy, layer), qx.xy, qy.xy).rg * 2.0 - 1.0;
-                float L = textureGrad(u_detail_lh, vec3(q.zy, layer), qx.zy, qy.zy).r * w.x
-                        + textureGrad(u_detail_lh, vec3(q.xz, layer), qx.xz, qy.xz).r * w.y
-                        + textureGrad(u_detail_lh, vec3(q.xy, layer), qx.xy, qy.xy).r * w.z;
-                detail_n += k * (vec3(0.0, nx.y, nx.x) * sign(d.x) * w.x + vec3(ny.x, 0.0, ny.y) * sign(d.y) * w.y
-                               + vec3(nz.x, nz.y, 0.0) * sign(d.z) * w.z);
+                float L, H;
+                detail_n += k * pack_detail(q, qx, qy, w, layer, sign(d), L, H);
                 detail_l += k * (L - 0.5);
             }
             albedo *= max(0.2, 1.0 + mag * detail_l * 1.1);
@@ -624,7 +666,7 @@ uniform vec4 u_gal_shape[GAL];   // position angle, axis ratio, brightness, spir
 uniform vec4 u_hot[HOT];         // young stars lighting the nebulae: direction, halo size
 uniform int u_detail;            // 0 low, 1 high: march steps and star layers
 uniform float u_texel;           // angular size of a texel (radians)
-uniform float u_haze;            // the cinematic style's painted wash over the whole sky (0: none)
+uniform float u_real;            // 1: the cinematic style's sky, after photographs of the Milky Way
 in vec2 v_ndc;
 out vec4 f_color;
 
@@ -642,6 +684,46 @@ vec3 hash33(vec3 p) {
 vec3 star_colour(float t) {
     vec3 cool = vec3(1.0, 0.55, 0.28), sun = vec3(1.0, 0.9, 0.78), hot = vec3(0.62, 0.74, 1.0);
     return t < 0.5 ? mix(cool, sun, t * 2.0) : mix(sun, hot, (t - 0.5) * 2.0);
+}
+float ridged(vec3 p, int octaves);
+// The Milky Way in a long exposure: a warm oval bulge, a band of blue-white star clouds fading towards the
+// anticentre, split by the Great Rift, whose dust sends ragged fingers off the plane.
+vec3 milky_way(vec3 d, vec3 seedv, float lat, float lon, out float dens, out float tau) {
+    float warp = (fbm(d * 2.2 + seedv, 3) - 0.5) * 0.07;
+    float b = lat - warp;
+    float inner = exp(-lon * lon * 0.9);
+    float along = 0.22 + 0.78 * inner + 0.30 * exp(-pow((lon - 1.35) / 0.28, 2.0))   // Cygnus
+                + 0.22 * exp(-pow((lon + 1.25) / 0.25, 2.0));                          // and Carina
+    float thick = 0.075 + 0.075 * inner;
+    float band = exp(-pow(abs(b) / thick, 1.5));
+    float glow = exp(-abs(b) / (thick * 2.2)) * 0.22;
+    float bulge = exp(-1.7 * length(vec2(lon / 0.42, b / 0.21)));
+    // Star clouds, a little stretched along the plane, down to a fine grain of unresolved stars.
+    vec3 q = d * 6.0 + seedv * 1.3;
+    float clouds = smoothstep(0.30, 0.72, fbm(q, 5));
+    float knots = smoothstep(0.38, 0.75, fbm(d * 21.0 - seedv, 4));
+    float grain = fbm(d * 110.0 + seedv, 3);
+    float light = (0.25 + 1.0 * clouds + 0.8 * knots * clouds) * (0.65 + 0.7 * grain);
+    vec3 col = mix(vec3(0.72, 0.80, 1.0), vec3(1.0, 0.86, 0.68), smoothstep(0.1, 0.9, inner));
+    vec3 c = col * (band * light + glow) * along * 0.095;
+    c += vec3(1.0, 0.76, 0.48) * bulge * (0.55 + 0.5 * light) * 0.26;
+    // Far off the plane: starlight on thin wisps of dust, only just there.
+    float wisps = fbm(d * 2.6 + seedv * 0.4 + (fbm(d * 3.7 - seedv, 3) - 0.5) * 1.5, 5);
+    c += vec3(0.62, 0.70, 0.95) * smoothstep(0.42, 0.8, wisps) * 0.006;
+    // The Great Rift: a winding lane just off the middle, strongest from the centre round to Cygnus.
+    vec3 p = d * 4.2 + seedv * 0.7;
+    vec3 w = vec3(fbm(p, 4), fbm(p + 5.2, 4), fbm(p + 9.7, 4)) - 0.5;
+    float path = b - 0.012 - 0.03 * sin(lon * 2.3 + seedv.x) - w.x * 0.12;
+    float wide = 0.028 + 0.022 * inner;
+    float rift = exp(-pow(path / wide, 2.0));
+    float reach = exp(-pow(path / (wide * 2.9), 2.0));
+    float veil = fbm(p * 2.3 + w * 3.0, 5);
+    float thread = ridged(p * 3.1 + w * 4.5, 5);
+    float side = smoothstep(-1.5, -0.5, lon) * (1.0 - smoothstep(1.5, 2.2, lon));
+    tau = rift * (0.35 + 2.4 * smoothstep(0.30, 0.62, veil)) * (0.35 + 0.65 * side)
+        + reach * (3.2 * smoothstep(0.50, 0.72, veil) + 1.9 * smoothstep(0.50, 0.85, thread)) * (0.4 + 0.6 * side);
+    dens = clamp(band * along + bulge, 0.0, 1.0);
+    return c;
 }
 float ridged(vec3 p, int octaves) {
     float a = 0.5, s = 0.0;
@@ -705,13 +787,17 @@ void main() {
 
     // Resolved faint stars, denser in the band.
     float dens = 0.18 + 0.82 * (band + bulge * 0.6);
+    if (u_real > 0.0) {
+        galaxy = milky_way(d, seedv, lat, lon, dens, tau) * u_band;
+        dens = 0.38 + 0.8 * dens;
+    }
     vec3 stars = star_layer(d, 260.0, 0.22 * dens + 0.03, 0.08, 1.0);
     stars += star_layer(d, 520.0, 0.30 * dens + 0.02, 0.03, 2.0);
     if (u_detail > 0) {
         stars += star_layer(d, 900.0, 0.38 * dens + 0.01, 0.015, 3.0);
     }
-    vec3 c = vec3(0.0006, 0.0008, 0.0016) + (galaxy + stars) * exp(-tau);
-    c *= mix(vec3(1.0), vec3(1.0, 0.82, 0.7), clamp(tau * 0.4, 0.0, 1.0)) ;  // reddening behind dust
+    vec3 c = vec3(0.0006, 0.0008, 0.0016) + (galaxy + stars) * exp(-tau * (u_real > 0.0 ? vec3(0.80, 1.0, 1.28) : vec3(1.0)));
+    if (u_real == 0.0) c *= mix(vec3(1.0), vec3(1.0, 0.82, 0.7), clamp(tau * 0.4, 0.0, 1.0)) ;  // reddening behind dust
 
     // Far galaxies: small tilted ellipses with a bright core (and a hint of arms).
     for (int i = 0; i < GAL; i++) {
@@ -747,6 +833,7 @@ void main() {
         if (dot(d, n.xyz) < cos(min(1.5, n.w * 2.2))) continue;
         vec4 mixv = u_neb_mix[i];
         vec3 off = vec3(mixv.w, mixv.w * 1.7, mixv.w * 0.4);
+        float fine = u_real > 0.0 ? 0.3 / n.w : 1.0;  // small nebulae have the same detail as large ones
         // Elongated, tilted, with a ragged outline: the radius itself is noisy at two scales.
         vec3 t1 = normalize(cross(n.xyz, abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0)));
         vec3 t2 = cross(n.xyz, t1);
@@ -755,18 +842,19 @@ void main() {
         uv = vec2(cos(pa) * uv.x - sin(pa) * uv.y, sin(pa) * uv.x + cos(pa) * uv.y);
         uv.y /= 0.45 + 0.4 * fract(mixv.w * 0.37);
         float ang = length(uv);
-        float edge_n = fbm(d * 5.0 + off, 4) * 0.8 + fbm(d * 17.0 - off, 3) * 0.5;
+        float core_size = u_real > 0.0 ? 0.22 : 0.35;
+        float edge_n = fbm(d * 5.0 * fine + off, 4) * 0.8 + fbm(d * 17.0 * fine - off, 3) * 0.5;
         float shape = smoothstep(n.w * (0.55 + 0.9 * edge_n), n.w * 0.1, ang);
         if (shape <= 0.0) continue;
-        vec3 hcol = mix(vec3(1.0, 0.18, 0.3), u_neb_a * 8.0, 0.25);   // H-alpha, nudged to the scene hint
-        vec3 ocol = mix(vec3(0.15, 0.85, 0.78), u_neb_b * 10.0, 0.25); // O-III
+        vec3 hcol = mix(vec3(1.0, 0.18, 0.3), u_neb_a * 8.0, 0.25 - 0.17 * u_real);   // H-alpha, nudged to the scene hint
+        vec3 ocol = mix(vec3(0.15, 0.85, 0.78), u_neb_b * 10.0, 0.25 - 0.17 * u_real); // O-III
         vec3 rcol = vec3(0.35, 0.5, 1.0);                               // reflection haze
         float dt = 1.0 / float(steps);
-        float core = exp(-pow(ang / (n.w * 0.35), 2.0));  // ionised, hot centre
+        float core = exp(-pow(ang / (n.w * core_size), 2.0));  // ionised, hot centre
         for (int k = 0; k < 18; k++) {
             if (k >= steps) break;
             float t = 1.0 + (float(k) + 0.5) * dt;
-            vec3 p = d * (9.0 * t) + off;
+            vec3 p = d * (9.0 * fine + 9.0 * (t - 1.0)) + off;
             // Domain warp: two levels of turbulence stretch the gas into veils and filaments.
             vec3 w1 = vec3(fbm(p * 0.7, 3), fbm(p * 0.7 + 3.3, 3), fbm(p * 0.7 + 7.1, 3)) - 0.5;
             vec3 q = p + w1 * 3.0;
@@ -778,7 +866,7 @@ void main() {
             // Emission: hydrogen everywhere, oxygen towards the hot centre, blue reflection off dust.
             vec3 e = mix(hcol, ocol * 1.3, core * (1.0 - mixv.x) * 0.85) * rho
                    + rcol * dusty * mixv.y * 0.3 * (0.4 + core);
-            neb += trans * e * dt;
+            neb += trans * e * dt * (u_real > 0.0 && n.w > 0.1 ? 0.28 : 1.0);  // the wide one is faint
             trans *= exp(-(dusty * 3.0 + rho * 0.4) * dt);
         }
     }
@@ -790,23 +878,10 @@ void main() {
         float ang = length(cross(d, h.xyz));
         if (dot(d, h.xyz) < 0.0) continue;
         float g = exp(-ang * ang / (h.w * h.w));
-        neb += vec3(0.55, 0.7, 1.0) * (g * 0.4 + exp(-ang / (h.w * 2.5)) * 0.03) * u_neb_strength;
+        neb += vec3(0.55, 0.7, 1.0) * (g * 0.4 + exp(-ang / (h.w * 2.5)) * 0.03) * u_neb_strength * (1.0 - 0.75 * u_real);
     }
     // Nebula dust hides the galaxy behind it.
     c = c * mix(1.0, trans, 0.9) + neb;
-    if (u_haze > 0.0) {
-        // The cinematic wash: faint interstellar gas over the whole sky in the scene's two colours, in broad
-        // warped clouds with brighter ridges and dark dust between, so no view of space is an empty black.
-        vec3 hp = d * 1.7 + seedv * 0.21;
-        hp += (vec3(fbm(hp * 0.9, 3), fbm(hp * 0.9 + 4.7, 3), fbm(hp * 0.9 + 8.3, 3)) - 0.5) * 2.2;
-        float cloud = smoothstep(0.30, 0.85, fbm(hp, 5));
-        float ridge = pow(ridged(hp * 2.3 + 3.0, 4), 3.0);
-        float tint = smoothstep(0.25, 0.75, fbm(hp * 0.6 - 2.0, 3));
-        vec3 hue = mix(u_neb_a * 11.0, u_neb_b * 15.0, tint);
-        float lanes = smoothstep(0.55, 0.8, fbm(hp * 2.9 + 7.0, 4));
-        vec3 wash = hue * (cloud * 0.07 + cloud * ridge * 0.16) * (1.0 - lanes * 0.85);
-        c = c * (1.0 - lanes * cloud * 0.6) + wash * u_haze;
-    }
     f_color = vec4(c, 1.0);
 }
 """
