@@ -37,8 +37,8 @@ def ctx():  # type: ignore[no-untyped-def]
     context.release()
 
 
-@pytest.fixture
-def renderer(ctx):  # type: ignore[no-untyped-def]
+@pytest.fixture(params=[True, False], ids=["sharing", "copying"])
+def renderer(ctx, request, monkeypatch):  # type: ignore[no-untyped-def]
     from starbound_remastered.gfx.renderer import Renderer
 
     screen = ctx.framebuffer([ctx.texture(SIZE, 4, dtype="f4")], ctx.depth_renderbuffer(SIZE))
@@ -46,6 +46,7 @@ def renderer(ctx):  # type: ignore[no-untyped-def]
     cfg = DisplayConfig()
     cfg.ray_tracing = True
     r = Renderer(ctx, cfg)
+    r._raytrace_share = request.param
     r.screen = screen
     yield r
     r.release()
@@ -68,6 +69,8 @@ def draw(r, scene, pitch: float = 0.9, shadows: bool = True) -> np.ndarray:  # t
 def need_tracer(r) -> None:  # type: ignore[no-untyped-def]
     if r.raytracer is None:
         pytest.skip(f"no ray tracing here: {raytrace.unavailable}")
+    if r._raytrace_share and not r.raytracer.share:
+        pytest.skip("OpenGL and Vulkan share no memory here")
 
 
 def test_a_rock_shades_the_ground_under_it(renderer) -> None:  # type: ignore[no-untyped-def]
@@ -169,6 +172,34 @@ def test_a_failure_switches_it_off_and_the_picture_is_still_drawn(renderer, monk
     assert Broken.released and r.raytracer is None and "stopped working" in raytrace.unavailable
     draw(r, lambda r: None)
     assert r.raytracer is None  # and it isn't tried again every frame
+
+
+def test_a_failure_while_sharing_starts_again_copying(renderer) -> None:  # type: ignore[no-untyped-def]
+    r = renderer
+    draw(r, lambda r: None)
+    need_tracer(r)
+    if not r.raytracer.share:
+        pytest.skip("sharing only")
+
+    def lost(*args) -> None:  # type: ignore[no-untyped-def]
+        raise RuntimeError("lost")
+
+    r.raytracer.trace = lost
+    ground = lambda r: r.model(r.model_mesh("ground", lambda: slab(60, (0.5, 0.5, 0.5))), mathx.IDENTITY)  # noqa: E731
+    draw(r, ground)
+    draw(r, ground)
+    assert r.raytracer is not None and not r.raytracer.share and not raytrace.unavailable
+
+
+def test_sharing_that_delivers_nothing_is_noticed(ctx, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    good = raytrace.create(ctx.extensions)
+    if good is None:
+        pytest.skip(f"no ray tracing here: {raytrace.unavailable}")
+    good.release()
+    monkeypatch.setattr(raytrace, "TEST_COLOUR", (0.25, 0.5, 0.75, float("nan")))  # never arrives as itself
+    tracer = raytrace.create(ctx.extensions)
+    assert tracer is not None and not tracer.share
+    tracer.release()
 
 
 def test_without_the_vulkan_package_it_says_so(ctx, monkeypatch) -> None:  # type: ignore[no-untyped-def]

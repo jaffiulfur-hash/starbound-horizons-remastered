@@ -393,6 +393,7 @@ class Renderer:
                                             "star": self.star_prog, "mesh": self.mesh_prog})
         self.raytracer: raytrace.RayTracer | None = None
         self._raytrace_failed = False
+        self._raytrace_share = True  # False once sharing memory with OpenGL failed while playing
         self._tracing = False  # this frame's models are queued, to be traced and drawn by finish()
         self._model_queue: list[tuple] = []
         self._light = DEEP_SPACE_LIGHT
@@ -667,7 +668,7 @@ class Renderer:
                 self._raytrace_failed, raytrace.unavailable = False, ""
             return False
         if self.raytracer is None and not self._raytrace_failed:
-            self.raytracer = raytrace.create(self.ctx.extensions)
+            self.raytracer = raytrace.create(self.ctx.extensions, self._raytrace_share)
             self._raytrace_failed = self.raytracer is None
         return self.raytracer is not None
 
@@ -700,8 +701,11 @@ class Renderer:
             self.raytracer.trace(self.view, (w, h), items, *self._ambient, self.trace_shadows)
         except Exception as error:  # noqa: BLE001 - driver errors of every kind
             log.exception("Ray tracing stopped")
-            raytrace.unavailable = f"it stopped working ({type(error).__name__})"
-            self._raytrace_failed = True
+            if getattr(self.raytracer, "share", False):
+                self._raytrace_share = False  # start again next frame, copying
+            else:
+                raytrace.unavailable = f"it stopped working ({type(error).__name__})"
+                self._raytrace_failed = True
             try:
                 self._stop_raytracing()
             except Exception:  # noqa: BLE001

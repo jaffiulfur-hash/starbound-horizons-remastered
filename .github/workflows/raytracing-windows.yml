@@ -1,10 +1,10 @@
-# Ray tracing's Windows half (sharing memory between Vulkan and OpenGL) with Mesa's software drivers.
+# Ray tracing on Windows with Mesa's software drivers. They can't share memory there, so this tests the copying way.
 name: Ray tracing on Windows
 
 on:
   push:
     branches: ["claude/**"]
-    paths: ["starbound_remastered/gfx/raytrace.py", "starbound_remastered/assets/shaders/**", "tests/test_raytrace.py", "tests/vulkan_half_check.py", ".github/workflows/raytracing-windows.yml"]
+    paths: ["starbound_remastered/gfx/raytrace.py", "starbound_remastered/assets/shaders/**", "tests/test_raytrace.py", ".github/workflows/raytracing-windows.yml"]
   workflow_dispatch:
 
 permissions:
@@ -51,6 +51,7 @@ jobs:
           from starbound_remastered.gfx import raytrace
           print(raytrace.create(c.extensions), raytrace.unavailable)
           "
-      - run: python -X faulthandler tests/vulkan_half_check.py
-        env: {PYTHONPATH: .}
-      - run: python -X faulthandler -m pytest -q -rs tests/test_raytrace.py
+      - run: |
+          python -X faulthandler -m pytest -q -rs tests/test_raytrace.py | Tee-Object log
+          if ($LASTEXITCODE) { exit 1 }
+          if (Select-String -Quiet "no ray tracing here" log) { throw "ray tracing was not tested" }
