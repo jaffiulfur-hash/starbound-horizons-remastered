@@ -59,5 +59,6 @@ use PostgreSQL's own continuous archiving.
 - **Roll back the programs**: start the previous image. Migrations only add things within a minor version, so the previous programs run on the newer database.
 - **Roll back the database**: restore the backup into a new database. `alembic downgrade` exists for development; it throws away what the newer version stored.
 - A cloud save with a newer format than the client knows is left untouched.
-- **Release**: set `__version__`, write CHANGELOG.md, and push the tag `online-vX.Y.Z`. The workflow tests, builds both clients, and makes a *draft* release. The
-  original game's `v*` tags have nothing to do with it.
+- **Release**: set `__version__`, write CHANGELOG.md and packaging/release-notes.md, and merge. Then use *Run workflow* on the "Online" workflow, on main, with the
+  release box ticked (or push the tag `online-vX.Y.Z`). It tests, builds both clients, and makes a *draft* release; publishing that makes the tag. The original
+  game's `v*` tags have nothing to do with it.
