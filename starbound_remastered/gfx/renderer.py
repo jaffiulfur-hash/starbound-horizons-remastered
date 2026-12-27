@@ -486,6 +486,10 @@ class Renderer:
         self._soft_count = 0
         self.soft_prog = prog(vertex_shader=shaders.FULLSCREEN_VS, fragment_shader=shaders.SOFT_COMPOSITE_FS)
         self.soft_vao = ctx.vertex_array(self.soft_prog, [])
+        from starbound_remastered.gfx.warpfx import WARP_FS
+
+        self.warp_prog = prog(vertex_shader=shaders.FULLSCREEN_FAR_VS, fragment_shader=WARP_FS)
+        self.warp_vao = ctx.vertex_array(self.warp_prog, [])
         self.soft_tex: moderngl.Texture | None = None
         self.cloud_prog = prog(vertex_shader=shaders.CLOUD_VS, fragment_shader=shaders.FX_FS)
         self.cloud_corners = ctx.buffer(array("f", (-1, -1, 1, -1, -1, 1, 1, 1)).tobytes())
@@ -565,6 +569,8 @@ class Renderer:
         for obj in (self.rock_inst, self.star_vao, self.star_vbo, self.sky_vao, self.fx_vao, self.fx_vbo,
                     self.gas_vao, self.gas_vbo, self.ring_vao, self.disc_vao, self.ring_vbo):
             obj.release()
+        self.warp_vao.release()
+        self.warp_prog.release()
         for p in (self.mesh_prog, self.rock_prog, self.planet_prog, self.atmo_prog, self.star_prog, self.sky_prog,
                   self.stars_prog, self.fx_prog, self.gas_prog, self.ring_prog, self.disc_prog, self.terrain_prog):
             p.release()
@@ -1490,6 +1496,38 @@ class Renderer:
                    b[2] + (to_a[2] * 0.8 + spread[2]) * out)
             fade = (1.0 - ph) ** 2
             self.glow(pos, 0.5 + 0.4 * fade, heat if i % 3 else (1.0, 0.9, 0.7), 5.0 * fade * power)
+
+    def warp_tunnel(self, p: tuple[float, float, float], axis: tuple[float, float, float], level: float, spool: float,
+                    flow: float, entry: tuple[float, float, float], leave: tuple[float, float, float],
+                    quality: int) -> None:
+        """The warp drive's tunnel, bubble and rings (``warpfx``) round a ship at ``p`` going along ``axis``. The ship
+        and what is nearer hide it; worlds and stars behind the ship don't."""
+        view = self.view
+        if view is None:
+            return
+        eye = tuple(view.eye[i] - p[i] for i in range(3))
+        side = mathx.normalize(mathx.cross(axis, (0.0, 1.0, 0.0) if abs(axis[1]) < 0.95 else (1.0, 0.0, 0.0)))
+        over = mathx.cross(side, axis)
+        # The depth of a plane just past the ship.
+        away = math.sqrt(sum(c * c for c in eye)) + 14.0
+        at = mathx.transform(depth.gpu(self.ctx, view.view_proj), tuple(view.eye[i] + view.forward[i] * away for i in range(3)))
+        plane = at[2] / at[3]
+        t = math.tan(view.fov / 2)
+
+        def draw() -> None:
+            ctx = self.ctx
+            ctx.blend_func = moderngl.ONE, moderngl.ONE
+            g = self.warp_prog
+            for name, value in (("u_right", view.right), ("u_up", view.up), ("u_forward", view.forward),
+                                ("u_tan", (t * view.size[0] / max(1, view.size[1]), t)), ("u_eye", eye),
+                                ("u_axis", axis), ("u_side", side), ("u_over", over), ("u_level", level),
+                                ("u_spool", spool), ("u_flow", flow), ("u_time", self.time % 1000.0),
+                                ("u_entry", entry), ("u_exit", leave), ("u_detail", quality), ("u_depth", plane)):
+                set_uniform(g, name, value)
+            self.warp_vao.render(moderngl.TRIANGLES, vertices=3)
+            self.draw_calls += 1
+
+        self._deferred.append(draw)
 
     def shockwave(self, p: tuple[float, float, float], size: float, color: tuple[float, float, float],
                   intensity: float = 1.0) -> None:

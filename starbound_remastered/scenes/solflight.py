@@ -923,7 +923,8 @@ class SolFlightScene(Scene):
         session = self.session
         if session is None:
             return
-        from starbound_remastered.gfx import solar
+        from starbound_remastered.core.config import detail
+        from starbound_remastered.gfx import mathx, solar, warpfx
         from starbound_remastered.sim.sky import ADAPT_MAX
         from starbound_remastered.ui.solhud import SolHud
 
@@ -987,9 +988,11 @@ class SolFlightScene(Scene):
                 self._galaxy_sky(r, view)  # planetfall: the home galaxy's sky (the render spaces are one)
             else:
                 r.sol_sky(view, system_id=session.system, observer_pc=session.observer_pc(alpha),
+                          beta=0.0 if tel.active else warpfx.sky_beta(self.warp_level),
+                          vdir=mathx.normalize(solar.ship_matrix((0.0, 0.0, 0.0), q)[:3]),
                           deep_sky_saturation=1.0 if tel.active and tel.exposure > 1 else None,
                           deep_sky_gain=float(tel.exposure) if tel.active else 1.0)
-            frame.window.adapt_range = (1.0, ADAPT_MAX)
+            frame.window.adapt_range = warpfx.adaptation(self.warp_level, ADAPT_MAX)
             if sv.holes is not None and sv.holes.disk_drawn:
                 from starbound_remastered.gfx.blackhole import DISK_ADAPT_MIN, DISK_ADAPT_MIN_CAMERA
 
@@ -1000,6 +1003,7 @@ class SolFlightScene(Scene):
             if not tel.active:
                 ship_model = sv.draw_ship(self, view, q, alpha)
                 sv.draw_laser(self, ship_model)
+                warpfx.draw_sol(r, self, view, ship_model, detail(cfg, "effects"))
             if parts:
                 lamp = sv.moon._eva_pose[0] if sv.moon._eva_pose else None
                 solar.draw_astronaut(r, parts, self.eva_camera.helmet, bool(eva and eva.lamp), lamp)

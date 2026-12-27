@@ -27,6 +27,20 @@ Graphics page: Light shafts, Film grain, Depth of field, Motion blur and Letterb
   Milky Way's diffuse light is drawn 2.5× brighter (`u_sky_gain`). Deep-sky objects are drawn 12× brighter,
   in full colour, like a long exposure (the telescope still multiplies its own exposure on top).
 
+## Warp drive (`gfx/warpfx.py`)
+
+Both styles, and both kinds of flight (before 1.14 the Solar System's warp only widened the camera's view).
+
+- **One full-screen pass** (`WARP_FS`) works out where each line of sight meets three walls round the flight line, so it is
+  right from every camera: starlight drawn into streaks on each wall and plasma filaments on the outer two, bluer ahead
+  and violet behind. Lanes narrower than a pixel fade into the glow at the far end instead of flickering.
+- **The bubble** closes in on the ship while the drive spools (its rim and veins), and stays round it in warp.
+- **Rings of light** sweep back along the ship as the drive engages and run ahead as it drops out.
+- **The sky's starlight crowds forward**, with the cruise drive's optics at up to 0.62 c.
+- The tunnel's movement is added up each frame at a pace that follows the speed's order of magnitude, so it never jumps.
+- The eye adaptation holds still in warp, or the dark of space around the tunnel would make it glare.
+- **Effects** on Low and Medium use fewer noise layers.
+
 ## Film lens and grade (`gfx/window.py`, `POST_FS`, `FLARE_FS`)
 
 - **Bloom** at 1.25× its base strength (the Astronomical style uses 0.55×). Engines, lasers and stars glow
