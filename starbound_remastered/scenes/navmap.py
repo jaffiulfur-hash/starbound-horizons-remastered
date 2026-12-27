@@ -644,7 +644,7 @@ class NavMapScene(Scene):
     def _draw_ship_3d(self, r: Any, view: FrameView, p: tuple[float, float, float], angle: float) -> None:
         size = world_size(view, p, 34.0) / 18.0
         r.glow(p, size * 12.0, linear("cyan"), 0.6)
-        mesh = r.model_mesh("ship", meshes.player_ship)
+        mesh = r.player_ship()
         r.model(mesh, mathx.model(p[0], p[1] + size * 2.0, p[2], yaw=mathx.heading_to_yaw(angle), size=size),
                 emissive=linear((110, 210, 255)), emissive_gain=4.0)
 

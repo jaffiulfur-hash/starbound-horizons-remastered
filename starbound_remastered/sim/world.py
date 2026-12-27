@@ -62,6 +62,7 @@ from starbound_remastered.sim.navigation import (
     plan_route,
     sector_coords_of,
 )
+from starbound_remastered.sim.milestones import MilestoneLog
 from starbound_remastered.sim.missions import (
     CHART_RANGE,
     COURIER_ITEM,
@@ -372,6 +373,8 @@ class SpaceWorld:
     sidequests: SideQuestLog = field(default_factory=SideQuestLog)
     #: The player's mining rigs (the miner update, ``sim.rigs``): saved.
     rigs: RigLog = field(default_factory=RigLog)
+    #: Long-term goals reached, and the ship's paint (``sim.milestones``): saved.
+    milestones: MilestoneLog = field(default_factory=MilestoneLog)
     _story_kills: list = field(default_factory=list, repr=False)
     story_running: bool = True  # False in multiplayer (never saved)
     #: The floating origin of local coordinates, and the shifts applied since the scenes last looked
@@ -723,7 +726,9 @@ class SpaceWorld:
         self.combat_events = self.weapon_hits + combat_events
         self.weapon_hits = []
         self.steps += 1
-        self._story_kills += [e.enemy_id for e in self.combat_events if isinstance(e, EnemyDestroyed)]
+        destroyed = [e.enemy_id for e in self.combat_events if isinstance(e, EnemyDestroyed)]
+        self._story_kills += destroyed
+        self.milestones.kills += len(destroyed)
         self.nav_events = self._step_jump(dt)
         self.planetfall_hold = max(0.0, self.planetfall_hold - dt)
         if self.planetfall_allowed and not warped and self.planetfall_hold <= 0.0:
@@ -1683,6 +1688,7 @@ class SpaceWorld:
             index = mining.mined.get(target.id, 0)
             resource_id = target.composition.resource_at(target.seed, index)
             mining.mined[target.id] = index + 1
+            mining.cut += 1
             stored = cargo.add(resource_id, 1) == 1
             events.append(OreExtracted(resource_id, stored, Vector2(hit)))
             if not stored:

@@ -125,6 +125,42 @@ def stage_pause(app) -> int:  # type: ignore[no-untyped-def]
     return 30
 
 
+def stage_photo(app) -> int:  # type: ignore[no-untyped-def]
+    scene = _sunlit_view(_flight(app))
+    _run(app, 20)
+    scene.open_photo()
+    app.scenes.apply_pending()
+    photo = app.scenes.top
+    photo.yaw, photo.pitch, photo.roll, photo.distance, photo.bars = 2.2, 0.25, 0.1, 32.0, True
+    photo.pan = [0.4, -0.1]
+    return 10
+
+
+def stage_paint(app) -> int:  # type: ignore[no-untyped-def]
+    from starbound_remastered.scenes.paint import PaintScene
+
+    frames = stage_station(app)
+    app.scenes.apply_pending()
+    _run(app, 90)  # past the fade in
+    paint = PaintScene(app, app.scenes.top)
+    paint.menu.select_key("aurora")
+    paint.preview()
+    app.scenes.push(paint)
+    return frames
+
+
+def stage_milestones(app) -> int:  # type: ignore[no-untyped-def]
+    from starbound_remastered.scenes.journal import PAGES, JournalScene
+
+    scene = _flight(app)
+    scene.world.milestones.kills = 7
+    scene.world.milestones.check(scene.world)
+    journal = JournalScene(app, scene)
+    journal.page = PAGES.index("milestones")
+    app.scenes.push(journal)
+    return 20
+
+
 def stage_navmap(app) -> int:  # type: ignore[no-untyped-def]
     from starbound_remastered.scenes.navmap import NavMapScene
 
@@ -1126,7 +1162,8 @@ def _bench_planetfall(app, out: Path, size: tuple[int, int], seconds: float, dis
 
 
 STAGES: dict[str, Callable[[Any], int]] = {
-    "title": stage_title, "flight": stage_flight, "story_jump": stage_story_jump, "story_jump_charge": stage_story_jump_charge, "pause": stage_pause, "navmap": stage_navmap,
+    "title": stage_title, "flight": stage_flight, "story_jump": stage_story_jump, "story_jump_charge": stage_story_jump_charge, "pause": stage_pause, "photo": stage_photo, "paint": stage_paint,
+    "milestones": stage_milestones, "navmap": stage_navmap,
     "station": stage_station, "surface": stage_surface, "inventory": stage_inventory, "journal": stage_journal,
     "settings": stage_settings, "credits": stage_credits, "cutscene": stage_cutscene,
     "cutscene_card": stage_cutscene_card, "transmission": stage_transmission, "side_cinematic": stage_side_cinematic,

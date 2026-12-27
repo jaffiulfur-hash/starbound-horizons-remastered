@@ -28,6 +28,7 @@ from typing import Any
 import pygame
 
 from starbound_remastered.content.items import item
+from starbound_remastered.content.paints import PAINTS
 from starbound_remastered.content.upgrades import MAX_TIER, UPGRADE_TRACKS, upgrade
 from starbound_remastered.core.input import display_key_name
 from starbound_remastered.core.scene import Scene
@@ -112,6 +113,20 @@ def run_rig_schedule(scene: Any) -> None:
         scene.notify(text, PALETTE["gold"] if tone == "good" else UI["warning"])
         if tone == "good":
             scene.sfx("chime")
+
+
+def run_milestones(scene: Any) -> None:
+    """Pay for the milestones a flight has reached, and announce them."""
+    new = scene.world.milestones.check(scene.world)
+    if not new:
+        return
+    if len(new) > 3:  # an older save, all at once
+        scene.notify(f"{len(new)} MILESTONES REACHED  +{sum(m.credits for m in new):,} CR - SEE THE JOURNAL", PALETTE["gold"])
+    else:
+        for m in new:
+            paint = f" · NEW PAINT: {PAINTS[m.paint].name.upper()}" if m.paint else ""
+            scene.notify(f"MILESTONE: {m.name.upper()}  +{m.credits:,} CR{paint}", PALETTE["gold"])
+    scene.sfx("fanfare", 0.8)
 
 
 def key_name(app: Any, action: str, default: str = "?") -> str:
@@ -208,6 +223,7 @@ class StationScene(Scene):
         self.repeat_timer = 0.0
         self.leaving = False
         self.time = 0.0
+        self.preview_paint = ""  # the paint shop's
         self._board_cache: tuple[tuple[int, int], list[Mission]] | None = None
         self._side_cache: tuple[tuple[int, int], list] | None = None
         economy = self.world.economy
@@ -223,7 +239,7 @@ class StationScene(Scene):
         visit = self.visit
         if tab == 0:
             return ([("service", s) for s in ("fuel", "repair", "oxygen", "energy")]
-                    + [("data",), ("inventory",), ("undock",)])
+                    + [("data",), ("inventory",), ("paint",), ("undock",)])
         if tab == 1:
             return [("sell_all",)] + [("market", i) for i in visit.market_items()]
         if tab == 2:
@@ -387,6 +403,10 @@ class StationScene(Scene):
                 self.flash(f"EXPLORATION DATA SOLD FOR {visit.sell_data()} CR", UI["good"])
             elif kind == "inventory":
                 self.open_inventory()
+            elif kind == "paint":
+                from starbound_remastered.scenes.paint import PaintScene
+
+                self.app.scenes.push(PaintScene(self.app, self))
             elif kind == "undock":
                 self.undock()
             elif kind == "sell_all":
@@ -511,6 +531,7 @@ class StationScene(Scene):
         body, info = self.layout(c)
         if frame.r is not None:
             gap = ((body.right + info.left) / 2) / max(1, c.width) * 2 - 1  # where the ship shows, in NDC
+            frame.r.ship_paint = self.preview_paint or self.world.milestones.paint
             self._hangar_view().draw(frame.r, self.time + 30.0, frame.window.render_size, gap)
         if self.time < FADE_IN_SECONDS:
             frame.window.fade = max(frame.window.fade, 1 - ease_out(self.time / FADE_IN_SECONDS))
@@ -639,6 +660,10 @@ class StationScene(Scene):
         elif kind == "inventory":
             c.text("Inventory and refit", (x, cy), size, color, "medium", valign="middle")
             c.key_cap(self._key("inventory"), (right, cy - c.px(12)), 13, align="right")
+        elif kind == "paint":
+            c.text("Paint shop", (x, cy), size, color, "medium", valign="middle")
+            c.text(PAINTS[self.world.milestones.paint].name, (right, cy), 17, UI["text_dim"], "medium", align="right",
+                   valign="middle")
         elif kind == "undock":
             c.text("Undock", (x, cy), size, color, "medium", valign="middle")
             c.key_cap(self._key("ui_back"), (right, cy - c.px(12)), 13, align="right")
@@ -885,6 +910,9 @@ class StationScene(Scene):
         elif kind == "inventory":
             lines = [("Inventory", UI["title"], "title"),
                      ("Fit, remove and manage your equipment and cargo.", UI["text"], "body")]
+        elif kind == "paint":
+            lines = [("Paint shop", UI["title"], "title"),
+                     ("Repaint your ship. Milestones in the journal unlock more colours.", UI["text"], "body")]
         elif kind == "undock":
             lines = [("Undock", UI["title"], "title"), ("Leave the station.", UI["text"], "body")]
         return lines

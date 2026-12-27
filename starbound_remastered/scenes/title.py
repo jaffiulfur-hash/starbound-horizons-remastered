@@ -45,7 +45,7 @@ class TitleBackdrop:
         r.planet(self.moon, 4242, 60.0, (380.0, 160.0, -1500.0), t * 0.02, 0.2)
         model = mathx.model(*ship, yaw=mathx.heading_to_yaw(-0.35 + math.sin(t * 0.07) * 0.08),
                             roll=math.sin(t * 0.5) * 0.12, pitch=math.sin(t * 0.3) * 0.04)
-        r.model(r.model_mesh("ship", meshes.player_ship), model, emissive=linear((110, 210, 255)), emissive_gain=4.0,
+        r.model(r.player_ship(), model, emissive=linear((110, 210, 255)), emissive_gain=4.0,
                 wear=0.1)
         heading = (math.cos(-0.35), 0.0, math.sin(-0.35))
         flick = 0.9 + 0.1 * math.sin(t * 53.0)

@@ -118,10 +118,10 @@ class SpaceView:
         for sx, sy, reach, color in lights:
             d2 = (sx - x) ** 2 + (sy - y) ** 2
             if d2 < reach * reach and (best is None or d2 < best[0]):
-                best = (d2, sx, sy, color)
+                best = (d2, sx, sy, reach, color)
         if best is None:
             return mathx.normalize((-0.35, 0.8, -0.45)), (1.3, 1.4, 1.7)
-        d2, sx, sy, color = best
+        d2, sx, sy, reach, color = best  # its own reach: another star's can be 0 (one with no planets)
         d = math.sqrt(d2) or 1.0
         fade = max(0.35, min(1.0, 1.6 - 1.6 * d / reach))  # full inside the system, dimming past its edge
         return (mathx.normalize(((sx - x) / d, LIGHT_HEIGHT, (sy - y) / d)),
@@ -488,7 +488,7 @@ class SpaceView:
         flash = 0.0
         if scene.hull_flash > 0:
             flash = scene.hull_flash * 1.5
-        r.model(r.model_mesh("ship", meshes.player_ship), model, emissive=linear((110, 210, 255)),
+        r.model(r.player_ship(), model, emissive=linear((110, 210, 255)),
                 emissive_gain=0.35 + thrust * 2.2, wear=0.12, flash=flash, flash_color=linear("red"))
         # Engine plumes from the nozzle bells, in model space -> world (they follow the bank).
         hx, hz = math.cos(angle), math.sin(angle)

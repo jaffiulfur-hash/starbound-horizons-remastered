@@ -724,7 +724,7 @@ class SolView:
         main = max(0.0, ship.main_level)
         flash = scene.hull_flash * 1.5 if getattr(scene, "hull_flash", 0.0) > 0 else 0.0
         if not getattr(scene, "cockpit", False) or session.eva is not None:
-            r.model(r.model_mesh("ship", meshes.player_ship), model, emissive=linear((110, 210, 255)),
+            r.model(r.player_ship(), model, emissive=linear((110, 210, 255)),
                     emissive_gain=0.35 + main * 2.2, wear=0.12, flash=flash, flash_color=linear("red"))
         if session.gear_level > 0.0:
             for mesh, matrix in gear_parts(r, session, model):

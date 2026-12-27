@@ -109,6 +109,8 @@ def flight_scene_for(app, world) -> Scene:  # type: ignore[no-untyped-def]
 
 
 class SolFlightScene(Scene):
+    photo = None  # photo mode (``scenes.photo``) while it is open: its camera is used and the HUD is left out
+
     def __init__(self, app, world) -> None:  # type: ignore[no-untyped-def]
         super().__init__(app)
         if world.sol is None:
@@ -272,7 +274,9 @@ class SolFlightScene(Scene):
         if session.galaxy and action in GALAXY_DRIVE_ACTIONS:
             self.galaxy_drive(action)
             return
-        if action == "pause":
+        if action == "photo":
+            self.open_photo()
+        elif action == "pause":
             self.pause()
         elif action == "map":
             self.open_map()
@@ -520,6 +524,19 @@ class SolFlightScene(Scene):
             return
         self.notify(f"TIME WARP {session.warp:,}x" if session.warp > 1 else "TIME WARP OFF", UI["accent"])
         self.sfx("ui_select")
+
+    def open_photo(self) -> None:
+        from starbound_remastered.scenes.photo import PhotoScene
+
+        session = self.session
+        if session is None or self.view is None:
+            return
+        if self.telescope.active:
+            self._refuse("PUT THE TELESCOPE AWAY FIRST")
+            return
+        outside = session.eva is not None  # then round whoever is walking, a few metres ahead of the camera
+        self.app.scenes.push(PhotoScene(self.app, self, pivot=None if outside else (0.0, 0.0, 0.0),
+                                        above=outside or session.landed is not None))
 
     def open_map(self) -> None:
         from starbound_remastered.scenes.solmap import SolMapScene
@@ -802,9 +819,10 @@ class SolFlightScene(Scene):
 
     def rig_schedule(self) -> None:
         """Run the mining rigs' scheduler and announce what the hauler and tugs did."""
-        from starbound_remastered.scenes.station import run_rig_schedule
+        from starbound_remastered.scenes.station import run_milestones, run_rig_schedule
 
         run_rig_schedule(self)
+        run_milestones(self)
 
     def target_mining_site(self) -> None:
         """The mining-site key (3): target the nearest asteroid field (pressed again, the next), with its Vanecroft
@@ -929,9 +947,12 @@ class SolFlightScene(Scene):
             view = self.eva_camera.frame(eva, alpha, frame_body, rot, frame.size)
         else:
             view = self.camera.frame(q, alpha, frame.size)
+        if self.photo is not None:
+            view = self.photo.view(view, alpha)
         self.view = view
         r = frame.r
         if r is not None:
+            r.ship_paint = self.world.milestones.paint
             if self._solview is None:
                 self._solview = solar.SolView(r)
             sv = self._solview
@@ -956,7 +977,7 @@ class SolFlightScene(Scene):
             parts = sv.moon.astronaut_parts(session, alpha, places, t, ship_pos)
             if moon is not None:
                 ship_model = solar.ship_matrix((0.0, 0.0, 0.0), q)
-                casters = [Caster(r.model_mesh("ship", solar.meshes.player_ship), ship_model)]
+                casters = [Caster(r.player_ship(), ship_model)]
                 casters += [Caster(m, mx) for m, mx in solar.gear_parts(r, session, ship_model)]
                 from starbound_remastered.gfx import humanoid
 
@@ -983,6 +1004,8 @@ class SolFlightScene(Scene):
                 lamp = sv.moon._eva_pose[0] if sv.moon._eva_pose else None
                 solar.draw_astronaut(r, parts, self.eva_camera.helmet, bool(eva and eva.lamp), lamp)
             r.finish()
+        if self.photo is not None:
+            return
         if self._hud is None:
             self._hud = SolHud(self)
         top = self.app.scenes.top is self

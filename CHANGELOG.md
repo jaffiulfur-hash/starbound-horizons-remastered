@@ -2,6 +2,23 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
+## 1.13.0 — 2026-12-26
+
+### Added
+- **Photo mode** (F12 or the pause menu): a free camera round your ship in flight, landed or on a spacewalk, with lens,
+  exposure, tilt and focus. Pictures are saved without the interface.
+- **Milestones:** 22 long-term goals with rewards, on their own page of the journal. Older saves are paid for what they
+  have already done.
+- **Paint shop** at every station: ten paint jobs for your ship, seven of them unlocked by milestones.
+
+### Changed
+- **A larger sky** in the Cinematic style: a Milky Way about twice as wide, larger dust clouds with finer threads, larger
+  nebulae with open filaments, a near galaxy, and a sharper picture at every quality.
+
+### Fixed
+- **A crash in flight**, at the start of about one new flight in forty: near a star without planets the light on the ship
+  could divide by zero. It could also be dimmed by the wrong star's distance.
+
 ## 1.12.0 — 2026-12-26
 
 ### Added

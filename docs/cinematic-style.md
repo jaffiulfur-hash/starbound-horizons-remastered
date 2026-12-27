@@ -13,13 +13,16 @@ Graphics page: Light shafts, Film grain, Depth of field, Motion blur and Letterb
   on `milky_way()`: a warm oval bulge, blue-white star clouds fading towards the anticentre with brighter
   stretches where Cygnus and Carina are, and the Great Rift, dark dust that splits the band and reddens the
   light behind it. Off the band, space is dark, with many faint stars and barely visible wisps of dust.
-- **Small nebulae along the band.** `sky_layout(seed, dramatic=True)` places 6 to 8: hydrogen pink, mostly
-  towards the centre, and one wide, faint one off the plane, as Orion's is. A scene's two nebula colours only nudge
-  them.
+- **A larger sky** (since 1.13). The band is about twice as wide as from Earth, the bulge one and a half times, and the
+  dust clouds larger with finer threads, so the galaxy fills much of the view.
+- **Nebulae along the band.** `sky_layout(seed, dramatic=True)` places 6 to 8: hydrogen red with open gaps between the
+  filaments, mostly towards the centre, and one great one off the plane, up to 28 degrees in radius. One near galaxy is
+  much larger than the others. A scene's two nebula colours only nudge them.
 - Each seed turns its band another way. All lean 15 to 32 degrees from the flight plane with the core on the low side,
   where the flight camera looks, so most headings show it.
-- **Finer bake:** cube faces of 768 / 1024 / 1536 / 2048 px for Low to Ultra (the plain sky uses 512 /
-  1024 / 1024 / 1536).
+- **Finer bake:** cube faces of 1024 / 1536 / 2048 / 3072 px for Low to Ultra (the plain sky uses 512 /
+  1024 / 1024 / 1536). They are packed in 32 bits a pixel (`R11F_G11F_B10F`), half of what 16-bit floats take on most cards:
+  about 130 MB on High and 300 MB on Ultra.
 - **The real sky in the Solar System and the real star systems.** The catalogue stars are kept exactly. The
   Milky Way's diffuse light is drawn 2.5× brighter (`u_sky_gain`). Deep-sky objects are drawn 12× brighter,
   in full colour, like a long exposure (the telescope still multiplies its own exposure on top).

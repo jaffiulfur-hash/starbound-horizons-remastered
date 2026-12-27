@@ -220,6 +220,7 @@ class MiningState:
     destroyed: set[str] = field(default_factory=set)
     fragments: list[Fragment] = field(default_factory=list)
     fragments_made: int = 0
+    cut: int = 0  # units cut by the ship's own laser, ever (``mined`` forgets a rock once it is gone)
     damage: dict[str, float] = field(default_factory=dict)  # asteroid id -> weapon damage taken (SH-013)
 
     def remaining(self, target_id: str, composition: Composition) -> int:

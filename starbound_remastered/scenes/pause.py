@@ -34,6 +34,8 @@ class PauseScene(MenuScene):
             items.append(Item("Save Game", self.save_game, hint="Write the flight to a save slot", key="save",
                               enabled=lambda: not world.save_blocker()))
             items.append(Item("Load Game", self.load_game, hint="Replace this flight with a saved one", key="load"))
+        if getattr(self.game, "open_photo", None) is not None:
+            items.append(Item("Photo Mode", self.photo, hint="A free camera round your ship, and pictures to keep", key="photo"))
         items += [
             Item("Settings", self.open_settings, hint="Graphics, display, audio and controls", key="settings"),
             Item("Controls", self.open_controls, hint="Every key at a glance", key="controls"),
@@ -66,6 +68,10 @@ class PauseScene(MenuScene):
         from starbound_remastered.scenes.saves import SaveSlotScene
 
         self.app.scenes.push(SaveSlotScene(self.app, "load"))
+
+    def photo(self) -> None:
+        self.app.scenes.pop()
+        self.game.open_photo()
 
     def open_settings(self) -> None:
         from starbound_remastered.scenes.settings import SettingsScene

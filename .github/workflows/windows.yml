@@ -168,7 +168,7 @@ jobs:
           $p = Start-Process "$env:RUNNER_TEMP\game\StarboundHorizons.exe" -ArgumentList "--data-dir","$env:RUNNER_TEMP\data","--quick-start","--windowed","--size","640x360","--max-frames","60" -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "the game did not finish" }
           Select-String "Ray tracing" $log
-          if ($p.ExitCode) { throw "game: $($p.ExitCode)" }
+          if ($p.ExitCode) { Get-Content $log -Tail 60; throw "game: $($p.ExitCode)" }
           if (-not (Select-String -Quiet "Ray tracing" $log)) { throw "ray tracing was never tried" }
           if (Select-String -Quiet "Ray tracing.*(No module named|could not start)" $log) { throw "see the log" }
       - name: Screens (terrain workers included)

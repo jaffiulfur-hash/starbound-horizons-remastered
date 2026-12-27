@@ -115,6 +115,8 @@ class Notice:
 
 
 class FlightScene(Scene):
+    photo = None  # photo mode (``scenes.photo``) while it is open: its camera is used and the HUD is left out
+
     def __init__(self, app, seed: int, world: SpaceWorld | None = None) -> None:  # type: ignore[no-untyped-def]
         super().__init__(app)
         self.seed = seed if world is None else world.seed
@@ -326,6 +328,9 @@ class FlightScene(Scene):
         if action == "chat":
             self.open_chat()
             return
+        if action == "photo":
+            self.open_photo()
+            return
         if action == "pause" and self.mouse.menu is not None:
             self.mouse.close()
         elif action == "pause":
@@ -402,6 +407,16 @@ class FlightScene(Scene):
         if self.mouse_mode:
             return self.mouse.handle_mouse(event, self.view)
         return False
+
+    def open_photo(self) -> None:
+        from starbound_remastered.scenes.photo import PhotoScene
+
+        def follow(view: Any, alpha: float) -> tuple[float, float, float]:
+            pos, _ = self.world.ship.interpolated(alpha)
+            return view.rel(pos.x, pos.y)
+
+        if self.view is not None:
+            self.app.scenes.push(PhotoScene(self.app, self, (0.0, 1.0, 0.0), (0.0, 0.0, 0.0), follow=follow))
 
     def open_map(self) -> None:
         from starbound_remastered.scenes.navmap import NavMapScene
@@ -595,9 +610,10 @@ class FlightScene(Scene):
 
     def rig_schedule(self) -> None:
         """Run the mining rigs' scheduler (``RigLog.update``) and announce what the hauler and tugs did."""
-        from starbound_remastered.scenes.station import run_rig_schedule
+        from starbound_remastered.scenes.station import run_milestones, run_rig_schedule
 
         run_rig_schedule(self)
+        run_milestones(self)
 
     def course_to_mining_site(self) -> None:
         """The mining-site key (3): set the course to the nearest asteroid field or Vanecroft depot (pressed again,
@@ -1241,11 +1257,16 @@ class FlightScene(Scene):
         self.camera.fov_degrees = self.app.config.display.fov + 22.0 * self.warp_level
         self.camera.shake_enabled = self.app.config.display.camera_shake
         view = self.camera.frame(alpha, frame.size)
+        if self.photo is not None:
+            view = self.photo.view(view, alpha)
         self.view = view
         if frame.r is not None:
+            frame.r.ship_paint = self.world.milestones.paint
             if self._space_view is None:
                 self._space_view = SpaceView()
             self._space_view.draw(frame.r, self, view, alpha)
+        if self.photo is not None:
+            return
         if self._hud is None:
             self._hud = FlightHud(self)
         top = self.app.scenes.top is self

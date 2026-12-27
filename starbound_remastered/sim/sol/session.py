@@ -1340,6 +1340,7 @@ class SolSession:
             n = mining.mined.get(rid, 0)
             resource_id = comp.resource_at(fs.rocks.seeds[i], n)
             mining.mined[rid] = n + 1
+            mining.cut += 1
             stored = world.ship.cargo.add(resource_id, 1) == 1
             events.append(OreExtracted(resource_id, stored, Vector2()))
             if not stored:

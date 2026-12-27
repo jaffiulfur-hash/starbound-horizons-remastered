@@ -235,7 +235,7 @@ class HangarView:
         # The ship, parked.
         bob = math.sin(t * 0.8) * 0.05
         ship = mathx.model(0.0, SHIP_HEIGHT + bob, 0.0, yaw=0.0, size=SHIP_SCALE)
-        r.model(r.model_mesh("ship", meshes.player_ship), ship, emissive=linear((110, 210, 255)),
+        r.model(r.player_ship(), ship, emissive=linear((110, 210, 255)),
                 emissive_gain=0.5, wear=0.12)
         self._glows(r, t, ship, blink)
         r.finish()
