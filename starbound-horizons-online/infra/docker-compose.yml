@@ -18,6 +18,7 @@ x-service: &service
     SHO_TURN_URLS: turn:127.0.0.1:3478?transport=udp,turn:127.0.0.1:3478?transport=tcp
     SHO_SMTP_HOST: mail
     SHO_SMTP_PORT: "1025"
+    SHO_RATE_LIMITS: "false"   # everyone comes from one address here; leave this out anywhere else
     SHO_HOST: 0.0.0.0
     SHO_BACKEND_URL: http://backend:8600
     SHO_WORKER_HOST: 0.0.0.0

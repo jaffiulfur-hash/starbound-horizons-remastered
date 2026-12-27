@@ -5,6 +5,9 @@
 Everything is an environment variable starting with `SHO_`; [.env.example](../.env.example) lists them. The backend refuses to start without two
 long secrets and a ticket key. `config/countries.toml` has the countries, `config/progression.toml` the levels, rewards and rating rules.
 
+Sign-up, sign-in, mail and signaling are rate-limited by address and account. The local stack switches that off (`SHO_RATE_LIMITS=false`), because
+everybody there comes from one address. Never do so on a real server.
+
 Secrets belong in the environment or in files outside the repository. `.env`, `*.pem` and `infra/deploy/*.env` are ignored by Git.
 
 ## Health, metrics, logs

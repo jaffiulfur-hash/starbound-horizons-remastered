@@ -46,6 +46,7 @@ class Stack:
             "SHO_DATABASE_URL": database, "SHO_TOKEN_SECRET": secrets.token_hex(24), "SHO_WORKER_SECRET": secrets.token_hex(24),
             "SHO_TICKET_KEY_FILE": str(key), "SHO_PORT": str(base), "SHO_BACKEND_URL": self.url,
             "SHO_SMTP_PORT": str(smtp or (base + 26 if own_services else 1025)), "SHO_WORKER_OUTBOX": str(folder / "outbox"),
+            "SHO_RATE_LIMITS": "false",  # every pilot here comes from one address; the limits have tests of their own
             "SHO_TURN_SECRET": TURN_SECRET, "SHO_TURN_URLS": f"turn:127.0.0.1:{self.turn_port}?transport=udp" if self.turn else "",
             "SHO_COUNTRIES_FILE": str(self.countries()), **(extra or {})}
         if not key.exists():
