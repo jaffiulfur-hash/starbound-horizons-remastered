@@ -1,5 +1,5 @@
 # Starbound Horizons Online: tests on Linux and Windows, standalone builds of both, and the service in containers.
-# A tag online-v0.1.0 also puts the builds on a draft release. The original game has its own workflows and tags.
+# A tag (online-v0.1.0), or "Run workflow" on main with the release box ticked, also puts the builds on a draft release. The original game has its own workflows and tags.
 name: Online
 
 on:
@@ -10,6 +10,11 @@ on:
   pull_request:
     paths: ["starbound-horizons-online/**", ".github/workflows/online.yml"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Make a draft release of this version
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -109,14 +114,26 @@ jobs:
         run: docker compose -f infra/docker-compose.yml --profile service logs --tail 80; tail -n 5 c?.log
 
   release:
-    if: startsWith(github.ref, 'refs/tags/online-v')
+    if: startsWith(github.ref, 'refs/tags/online-v') || (github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main')
     needs: [linux, windows, package, containers]
     runs-on: ubuntu-24.04
     permissions: {contents: write}
     steps:
       - uses: actions/checkout@v7
-      - run: test "${GITHUB_REF_NAME#online-v}" = "$(sed -n 's/^__version__ = "\(.*\)"/\1/p' starbound_online/__init__.py)"
       - uses: actions/download-artifact@v8
-        with: {path: starbound-horizons-online/out, merge-multiple: true}
-      - env: {GH_TOKEN: "${{ github.token }}"}
-        run: gh release create "$GITHUB_REF_NAME" --draft --latest=false --title "Starbound Horizons Online ${GITHUB_REF_NAME#online-v}" --notes-file CHANGELOG.md out/*
+        with: {pattern: online-*, path: starbound-horizons-online/out, merge-multiple: true}
+      - name: Draft the release
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          (cd out && sha256sum -c *.sha256)
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' starbound_online/__init__.py)
+          tag="online-v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then echo "::error::the tag is $GITHUB_REF_NAME, the version $version"; exit 1; fi
+          state=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          case "$state" in
+            none)  # publishing the draft makes the tag, if there is none yet
+              gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" --title "Starbound Horizons Online $version" \
+                --notes-file packaging/release-notes.md out/* ;;
+            true) gh release upload "$tag" --clobber out/* ;;
+            *) echo "::notice::$tag is already published: left as it is" ;;
+          esac
