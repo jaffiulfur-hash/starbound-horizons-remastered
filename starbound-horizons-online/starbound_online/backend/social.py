@@ -42,7 +42,7 @@ async def callsigns(s: AsyncSession, accounts: list[uuid.UUID]) -> dict[uuid.UUI
     """The most recent pilot each account made, to name it by."""
     rows = await s.execute(select(db.Character.account_id, db.Character.callsign).where(db.Character.account_id.in_(accounts))
                            .order_by(db.Character.created_at))
-    return dict(rows.tuples().all())
+    return dict(rows.all())
 
 
 class ByCallsign(BaseModel):
@@ -176,9 +176,9 @@ async def show_party(s: AsyncSession, party: db.Party | None) -> dict | None:
         return None
     members = await members_of(s, party)
     names = dict((await s.execute(select(db.Character.id, db.Character.callsign).where(
-        db.Character.id.in_([m.character_id for m in members])))).tuples().all())
+        db.Character.id.in_([m.character_id for m in members])))).all())
     levels = dict((await s.execute(select(db.Character.id, db.Character.level).where(
-        db.Character.id.in_([m.character_id for m in members])))).tuples().all())
+        db.Character.id.in_([m.character_id for m in members])))).all())
     accounts = {a.id: a for a in await s.scalars(select(db.Account).where(db.Account.id.in_([m.account_id for m in members])))}
     return {"id": str(party.id), "code": party.code, "leader": str(party.leader_id), "preset": party.preset,
             "expires_at": party.expires_at.isoformat(),

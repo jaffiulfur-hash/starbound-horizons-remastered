@@ -89,6 +89,8 @@ class Worker:
                     await link.send(json.dumps({"id": self.id, "region": self.s.worker_region, "url": self.url, "build": BUILD,
                                                 "capacity": self.s.worker_capacity, "active": self.active, "matches": held}))
                     self.link, wait = link, 0.5
+                    for room in self.rooms.values():
+                        room.announced = False  # it may have missed the first time
                     status = asyncio.create_task(self.report())
                     try:
                         async for text in link:

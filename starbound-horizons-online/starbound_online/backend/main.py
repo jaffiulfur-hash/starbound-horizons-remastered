@@ -96,9 +96,9 @@ def create_app() -> FastAPI:
         """For Prometheus. Keep it off the public address (the example proxy does)."""
         async with db.tx() as s:
             queue = dict((await s.execute(select(db.QueueTicket.preset, func.count()).where(db.QueueTicket.status == "waiting")
-                                          .group_by(db.QueueTicket.preset))).tuples().all())
+                                          .group_by(db.QueueTicket.preset))).all())
             open_ = dict((await s.execute(select(db.Match.status, func.count()).where(db.Match.status.in_(("ready", "launching", "active")))
-                                          .group_by(db.Match.status))).tuples().all())
+                                          .group_by(db.Match.status))).all())
         ONLINE.set(len(hub.links))
         for preset in coordinator.PRESETS:
             WAITING.labels(preset).set(queue.get(preset, 0))

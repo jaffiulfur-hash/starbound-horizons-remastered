@@ -164,8 +164,8 @@ async def describe(s: AsyncSession, pilot: db.Character) -> dict:
     ships = (await s.scalars(select(db.Ship).where(db.Ship.character_id == pilot.id).order_by(db.Ship.hull_key))).all()
     items = (await s.scalars(select(db.Item).where(db.Item.character_id == pilot.id).order_by(db.Item.created_at, db.Item.id))).all()
     where = dict((await s.execute(select(db.Loadout.item_id, db.Loadout.ship_id).join(db.Ship, db.Ship.id == db.Loadout.ship_id)
-                                  .where(db.Ship.character_id == pilot.id))).tuples().all())
-    stacks = dict((await s.execute(select(db.Stack.def_key, db.Stack.quantity).where(db.Stack.character_id == pilot.id))).tuples().all())
+                                  .where(db.Ship.character_id == pilot.id))).all())
+    stacks = dict((await s.execute(select(db.Stack.def_key, db.Stack.quantity).where(db.Stack.character_id == pilot.id))).all())
     unlocks = (await s.scalars(select(db.Unlock.key).where(db.Unlock.character_id == pilot.id))).all()
     credits = await s.scalar(select(db.Balance.amount).where(db.Balance.character_id == pilot.id, db.Balance.currency == "credits"))
     return {
@@ -358,8 +358,8 @@ async def check_save(s: AsyncSession, pilot: uuid.UUID, version: int, data: dict
     except ValidationError as error:
         first = error.errors()[0]
         raise Refused(422, "bad_save", f"The save has something it shouldn't: {'.'.join(map(str, first['loc']))}.") from error
-    ships = dict((await s.execute(select(db.Ship.id, db.Ship.hull_key).where(db.Ship.character_id == pilot))).tuples().all())
-    items = dict((await s.execute(select(db.Item.id, db.Item.def_key).where(db.Item.character_id == pilot))).tuples().all())
+    ships = dict((await s.execute(select(db.Ship.id, db.Ship.hull_key).where(db.Ship.character_id == pilot))).all())
+    items = dict((await s.execute(select(db.Item.id, db.Item.def_key).where(db.Item.character_id == pilot))).all())
     kept = []
     for loadout in save.loadouts:
         kinds = {slot: items.get(item) for slot, item in loadout.modules.items()}

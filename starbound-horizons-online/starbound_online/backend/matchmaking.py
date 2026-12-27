@@ -39,6 +39,7 @@ class Group:
 
 
 UNKNOWN_RTT = 250.0
+LOOK_AT = 14  # tickets considered for each match: enough to choose from, few enough to try every combination
 
 
 def rating_window(waited: float) -> float:
@@ -75,6 +76,34 @@ def split_teams(seekers: tuple[Seeker, ...], team_size: int) -> tuple[tuple[Seek
     return best
 
 
+def get_along(a: Seeker, b: Seeker, geo: Geography, blocked: set[tuple[uuid.UUID, uuid.UUID]], ranked: bool) -> bool:
+    """Whether these two may be in one match at all."""
+    if choose_region((a, b), geo) is None or any((min(x, y), max(x, y)) in blocked for x in a.accounts for y in b.accounts):
+        return False
+    return not ranked or abs(a.rating - b.rating) <= min(rating_window(a.waited), rating_window(b.waited))
+
+
+def best_opponents(anchor: Seeker, others: list[Seeker], seats: int, team_size: int, geo: Geography,
+                   blocked: set[tuple[uuid.UUID, uuid.UUID]], ranked: bool) -> tuple[tuple[Seeker, ...], tuple] | None:
+    """The best full match round one ticket: fewest from other countries, then the closest ratings, then the longest waits."""
+    best, best_key = None, None
+    for n in range(1, seats):
+        for some in itertools.combinations(others, n):
+            if anchor.size + sum(s.size for s in some) != seats:
+                continue
+            seekers = (anchor, *some)
+            if choose_region(seekers, geo) is None or not all(get_along(a, b, geo, blocked, ranked) for a, b in itertools.combinations(some, 2)):
+                continue
+            sides = split_teams(seekers, team_size)
+            if sides is None:
+                continue
+            spread = max(s.rating for s in seekers) - min(s.rating for s in seekers) if ranked else 0
+            key = (sum(s.country != anchor.country for s in some), spread, -sum(s.waited for s in some))
+            if best_key is None or key < best_key:
+                best, best_key = (seekers, sides), key
+    return best
+
+
 def find_groups(preset_key: str, waiting: list[Seeker], geo: Geography, blocked: set[tuple[uuid.UUID, uuid.UUID]] = frozenset(),  # type: ignore[assignment]
                 fill_seconds: float = 12) -> list[Group]:
     """Longest wait first; for each, its own country before anywhere else, then the closest rating."""
@@ -89,32 +118,28 @@ def find_groups(preset_key: str, waiting: list[Seeker], geo: Geography, blocked:
             continue
         if preset.teams == 1 and not anchor.fill:
             continue
-        others = [s for s in left if s.fill or preset.teams == 2]
+        others = [s for s in left if (s.fill or preset.teams == 2) and s.size + anchor.size <= preset.seats
+                  and get_along(anchor, s, geo, blocked, ranked)]
         others.sort(key=lambda s: (s.country != anchor.country, abs(s.rating - anchor.rating) if ranked else 0, -s.waited))
-        picked = [anchor]
-        for other in others:
-            trial = (*picked, other)
-            if sum(s.size for s in trial) > preset.seats or choose_region(trial, geo) is None:
-                continue
-            if any((min(a, b), max(a, b)) in blocked for s in picked for a in s.accounts for b in other.accounts):
-                continue
-            if ranked and any(abs(s.rating - other.rating) > min(rating_window(s.waited), rating_window(other.waited)) for s in picked):
-                continue
-            picked.append(other)
-        total = sum(s.size for s in picked)
-        seekers = tuple(picked)
         if preset.teams == 2:
-            sides = split_teams(seekers, preset.team_size) if total == preset.seats else None
-            if sides is None:
+            found = best_opponents(anchor, others[:LOOK_AT], preset.seats, preset.team_size, geo, blocked, ranked)
+            if found is None:
                 continue
+            seekers, sides = found
             teams = tuple(tuple(a for s in side for a in s.accounts) for side in sides)
         else:
+            picked = [anchor]
+            for other in others:
+                if (sum(s.size for s in picked) + other.size <= preset.seats and choose_region((*picked, other), geo) is not None
+                        and all(get_along(s, other, geo, blocked, ranked) for s in picked)):
+                    picked.append(other)
+            seekers, total = tuple(picked), sum(s.size for s in picked)
             if total < preset.min_pilots or (total < preset.seats and anchor.waited < fill_seconds):
                 continue
             teams = (tuple(a for s in seekers for a in s.accounts),)
         region = choose_region(seekers, geo)
         assert region is not None
-        for s in picked[1:]:
+        for s in seekers[1:]:
             left.remove(s)
         groups.append(Group(seekers, teams, anchor.country, region, len({s.country for s in seekers}) > 1))
     return groups

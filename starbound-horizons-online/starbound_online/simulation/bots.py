@@ -80,7 +80,7 @@ def heist(world: HeistWorld, ship: Ship) -> int:
 
 
 def blackout(world: BlackoutWorld, ship: Ship, greedy: bool) -> int:
-    tap = 0 if ship.buttons & INTERACT else INTERACT
+    tap = INTERACT if world.tick % 24 < 3 else 0  # over a network it takes a moment to see that a press worked
     if ship.carry:
         return go(world, ship, *GATE)
     for mate in world.pilots():

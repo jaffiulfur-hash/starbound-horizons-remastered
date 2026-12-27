@@ -28,6 +28,7 @@ from .peers import PeerError, PeerLink, leaks
 
 QUIET_SECONDS = 2.0  # hearing nothing from the host for this long freezes the match and reports it
 PEER_QUIET = 6.0
+TAKEOVER_SECONDS = 9.0  # what a newly named host gets to say something, before anyone complains about it too
 CHECKPOINT_EVERY = 60  # ticks, in practice matches
 GATHER_SECONDS = 15.0  # how long the host waits for everyone before beginning
 REJOIN_SECONDS = 60.0
@@ -77,6 +78,8 @@ class MatchSession:
         self.tasks: set[asyncio.Task] = set()
         self.stopped = False
         self.migrations = 0
+        self.expected: set[int] = set()  # after a host change: who was still online
+        self.host_spoke = False  # this host has shown play, in this generation
 
     # --- life ---
     def spawn(self, coroutine: Any) -> None:
@@ -251,7 +254,8 @@ class MatchSession:
                     self.on_closed(slot)
             if self.phase == "waiting" and (not self.verified or self.worker_ok):
                 waited = clock - self.launched
-                if not self.gone or waited > (6 if self.migrations else GATHER_SECONDS):
+                missing = self.gone.keys() & self.expected if self.migrations else self.gone
+                if not missing or waited > (6 if self.migrations else GATHER_SECONDS):
                     if self.gone and not self.migrations and len(self.gone) == len(self.config["roster"]) - 1 and len(self.config["roster"]) > 1:
                         self.fail("Nobody else could connect.")
                         return
@@ -264,8 +268,8 @@ class MatchSession:
             if quiet and self.phase == "playing":
                 self.phase, self.note, self.lost_since = "frozen", "Connection lost. Reconnecting…", clock
         elif not self.takeover:
-            quiet = clock - self.heard.get(self.host, self.launched) > QUIET_SECONDS
-            if quiet and self.phase == "playing":
+            quiet_for = clock - self.heard.get(self.host, self.launched)
+            if quiet_for > QUIET_SECONDS and self.phase == "playing":
                 self.phase, self.note, self.lost_since = "frozen", "The host was lost. Finding another…", clock
             if self.phase in ("connecting", "waiting", "frozen"):
                 link = self.links.get(self.host)
@@ -274,7 +278,8 @@ class MatchSession:
                     if since > 2:
                         self.last_offer = clock
                         self.spawn(self.connect_host())
-                if self.phase == "frozen" and clock - self.last_report > 1.5:
+                patience = QUIET_SECONDS if self.host_spoke else TAKEOVER_SECONDS
+                if self.phase == "frozen" and clock - self.last_report > 1.5 and clock - self.launched > patience and quiet_for > QUIET_SECONDS:
                     self.last_report = clock
                     tick, digest = (self.checkpoint[0], self.checkpoint[2]) if self.checkpoint else (0, "")
                     self.spawn(self.tell({"t": "host.lost", "match": self.id, "generation": self.generation, "tick": tick, "digest": digest}))
@@ -391,6 +396,7 @@ class MatchSession:
             self.finish(m[2])
 
     def playing(self) -> None:
+        self.host_spoke = True
         self.phase, self.note, self.lost_since = "playing", "", 0.0
         self.begun_at = self.begun_at or time.monotonic()
 
@@ -404,6 +410,7 @@ class MatchSession:
             return
         self.generation, self.host, self.ice, self.peer_ticket = m["generation"], m["host"], m["ice"], m["peer_ticket"]
         self.migrations += 1
+        self.expected, self.host_spoke = set(m.get("online", ())), False
         self.server = None
         for slot in list(self.links):
             self.spawn(self.links.pop(slot).close())

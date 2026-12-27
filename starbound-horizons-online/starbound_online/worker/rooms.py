@@ -92,6 +92,7 @@ class Room:
         self.start = 0.0
         self.log: list[list] = []
         self.failed = ""
+        self.announced = False  # whether the backend was told that play began
         self.busy = 0.0  # seconds spent simulating
         self.steps = 0
         self.bytes_in = self.bytes_out = 0
@@ -187,7 +188,6 @@ class Room:
         if self.state == "waiting":
             if self.authority and len(self.seats) == len(self.accounts):
                 self.begin()
-                news = "started"
             elif now - self.since > (CONNECT_SECONDS if self.authority else BEGIN_SECONDS):
                 return self.fail("Not everyone connected in time.")
             else:
@@ -196,6 +196,8 @@ class Room:
             return self.fail("The new host didn't take over in time.") if now - self.since > HANDOVER_SECONDS else ""
         elif self.state == "done":
             return ""
+        if not self.announced:
+            self.announced, news = True, "started"
         for slot, since in list(self.away.items()):
             if now - since > self.rejoin and not self.server.world.ships[slot].gone_player:
                 self.leave(slot)

@@ -276,9 +276,8 @@ async def make_match(s: AsyncSession, preset_key: str, build: str, group: Group,
     season = await current_season(s)
     roster, seats, slot = [], [], 0
     match_id = uuid.uuid4()
-    order = [(team, account) for team, accounts in enumerate(group.teams) for account in accounts]
-    if preset.teams == 2:  # slots alternate between the sides
-        order.sort(key=lambda item: ([a for t, a in order if t == item[0]].index(item[1]), item[0]))
+    # Slots go round the sides in turn: 0 and 2 on one, 1 and 3 on the other.
+    order = [(team, accounts[i]) for i in range(max(map(len, group.teams))) for team, accounts in enumerate(group.teams) if i < len(accounts)]
     for team, account_id in order:
         pilot = await s.get(db.Character, characters[account_id])
         assert pilot is not None
@@ -587,7 +586,8 @@ async def host_lost(account: uuid.UUID, match_id: uuid.UUID, generation: int, ti
             match.generation += 1
             match.host_slot = chosen
             message = {"t": "match.host", "match": str(match_id), "generation": match.generation, "host": chosen,
-                       "checkpoint": None if match.verified else given[chosen][0], "ice": ice_servers()}
+                       "checkpoint": None if match.verified else given[chosen][0], "ice": ice_servers(),
+                       "online": [p.slot for p in others]}
             for p in seats:
                 if p.active:
                     role = "host" if p.slot == chosen else "peer"
