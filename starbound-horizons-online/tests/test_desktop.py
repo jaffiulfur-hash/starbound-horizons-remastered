@@ -144,7 +144,7 @@ def test_two_devices_changes_are_joined():
 
 def test_two_desktop_clients_fly_the_first_milestone(database, tmp_path):
     """Two separate game processes: accounts, pilots, Iceland, a crew, a real peer session, a rescue, home again."""
-    stack = Stack(tmp_path / "stack", database, base=9000 + int(os.environ.get("SHO_TEST_PORTS", 7)) * 100, turn=False)
+    stack = Stack(tmp_path / "stack", database, base=7000 + int(os.environ.get("SHO_TEST_PORTS", 7)) * 100, turn=False)
     env = {**os.environ, "PYTHONPATH": str(ROOT), "SHO_DATA_DIR": str(tmp_path / "data")}
     code, run = tmp_path / "code", os.getpid()
     try:

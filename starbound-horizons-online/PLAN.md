@@ -19,20 +19,20 @@ real internet connection between different homes.**
 |---|---|---|---|
 | Rules, protocol, netplay with delay, jitter and loss | unit | pass | pass |
 | Accounts, items, saves, queues, settlement, boards, seasons | against PostgreSQL | pass | pass |
-| Migrations up, equal to the models, down, up | against PostgreSQL | pass | in the next run |
+| Migrations up, equal to the models, down, up | against PostgreSQL | pass | pass |
 | WebRTC: direct; forced relay with no address given away | real aiortc, real coturn | pass | direct passes; coturn doesn't run there |
 | Two pilots behind symmetric NAT; UDP blocked | network namespaces, iptables, coturn | pass | not possible there |
 | Desktop: tutorials, keys, windows of five shapes, offline | real client, no screen | pass | pass |
 | **01** two desktop clients through their own buttons | separate processes | pass | pass |
-| **02** verified rescue, backend killed and restarted mid-flight, one receipt, crafted and fitted, second device | separate processes | pass | see below |
+| **02** verified rescue, backend killed and restarted mid-flight, one receipt, crafted and fitted, second device | separate processes | pass | pass |
 | **03** four strangers through a relay, host process killed, recovery, receipts, no secrets in the logs | separate processes | pass | needs coturn |
-| **04** ranked result on the boards; a practice match leaves them as they were | separate processes | pass | see below |
+| **04** ranked result on the boards; a practice match leaves them as they were | separate processes | pass | pass |
 | Four desktop clients from a fresh clone, by the README's own steps, with Docker | `dev.sh setup`, `services`, `clients --auto -n 4` | pass | not tried |
 | The service in containers: a relayed match, backup, check, restore | Compose | pass | not tried |
 | Standalone build: opens, WebRTC, a tutorial flown | the packed program | pass | pass |
 
 The first CI run failed four end-to-end tests on Linux and three on Windows: the tests made more than ten accounts an hour from one address, and the
-sign-up limit refused them. The local stack now runs without rate limits (they have tests of their own).
+sign-up limit refused them. The local stack now runs without rate limits (they have tests of their own), and the run after that passed everywhere.
 
 Found by these tests and fixed: a missing foreign key (Alembic had skipped it silently); a client that never tried TCP when UDP was blocked; Settings before
 signing in threw you out again. Load and frame times: [docs/trust-and-costs.md](docs/trust-and-costs.md).
