@@ -160,8 +160,8 @@ Beyond that the jump drive takes over.
   and the power and fuel are halved (12.5; 0.25 + 0.3 per decade of distance beyond 20 km).
 - **Saving:** since 1.9.0 a save in warp is settled at the drop-out (`warp.arrival`); `start_jump` refuses.
 - **Where it shows:** the autopilot order `warp` (it also takes a point in space), the key `warp` (V)
-  aiming at the selection or the next route waypoint, effects in `gfx/warpfx.py` (the bubble forming,
-  the streak tunnel, the bow shock, and an FOV kick through `FlightScene.warp_level`), and HUD state with a
+  aiming at the selection or the next route waypoint, effects in `gfx/warpfx.py` (the bubble,
+  the tunnel and the rings, `docs/cinematic-style.md`, and an FOV kick through `FlightScene.warp_level`), and HUD state with a
   progress bar.
 - **Picking:** stars are now targets you can pick (kind `star`). Their orders are *Warp to* and
   *Keep at range* (at least 320), never *Approach*.

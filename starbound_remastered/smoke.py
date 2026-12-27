@@ -161,6 +161,41 @@ def stage_milestones(app) -> int:  # type: ignore[no-untyped-def]
     return 20
 
 
+def stage_warp(app) -> int:  # type: ignore[no-untyped-def]
+    """In warp across the home system: the tunnel, the bubble and the ring of engaging."""
+    from starbound_remastered.sim import warp
+
+    scene = _sunlit_view(_flight(app))
+    world = scene.world
+    planets = world.system_contents(world.home).planets
+    far = max(planets, key=lambda p: p.position(world.home_pos, world.elapsed).distance_to(world.ship.pos))
+    centre = far.position(world.home_pos, world.elapsed)
+    refused = warp.start(world, centre + (world.ship.pos - centre).normalize() * far.radius * 3, far.name)
+    if refused:
+        raise RuntimeError(refused)
+    for _ in range(300):
+        if world.warp.in_warp:
+            return 25
+        app.frame(1 / 60)
+    raise RuntimeError("the warp never engaged")
+
+
+def stage_sol_warp(app) -> int:  # type: ignore[no-untyped-def]
+    """In warp from Saturn to Jupiter."""
+    scene = _sol(app)
+    _sol_place(scene, "saturn", 7.0e8, 30.0, lift=-14.0)
+    session = scene.world.sol
+    session.target = "jupiter"
+    refused = session.engage_warp(scene.world)
+    if refused:
+        raise RuntimeError(refused)
+    for _ in range(1500):
+        if session.trip is not None and session.trip.phase == "travel":
+            return 40
+        scene.update(1 / 60)
+    raise RuntimeError("the warp never engaged")
+
+
 def stage_navmap(app) -> int:  # type: ignore[no-untyped-def]
     from starbound_remastered.scenes.navmap import NavMapScene
 
@@ -1163,7 +1198,7 @@ def _bench_planetfall(app, out: Path, size: tuple[int, int], seconds: float, dis
 
 STAGES: dict[str, Callable[[Any], int]] = {
     "title": stage_title, "flight": stage_flight, "story_jump": stage_story_jump, "story_jump_charge": stage_story_jump_charge, "pause": stage_pause, "photo": stage_photo, "paint": stage_paint,
-    "milestones": stage_milestones, "navmap": stage_navmap,
+    "milestones": stage_milestones, "warp": stage_warp, "sol_warp": stage_sol_warp, "navmap": stage_navmap,
     "station": stage_station, "surface": stage_surface, "inventory": stage_inventory, "journal": stage_journal,
     "settings": stage_settings, "credits": stage_credits, "cutscene": stage_cutscene,
     "cutscene_card": stage_cutscene_card, "transmission": stage_transmission, "side_cinematic": stage_side_cinematic,

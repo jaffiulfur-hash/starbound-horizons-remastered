@@ -1610,6 +1610,10 @@ void main() {
 }
 """
 
+# The same at a chosen depth, so what is nearer hides it.
+FULLSCREEN_FAR_VS = FULLSCREEN_VS.replace("out vec2 v_uv;", "out vec2 v_uv;\nuniform float u_depth;").replace(
+    "0.0, 1.0);", "u_depth, 1.0);")
+
 # A static cloud of glow puffs (instanced): billboards are expanded here, so the CPU only uploads once.
 CLOUD_VS = """
 #version 330 core

@@ -1,5 +1,5 @@
 ; Inno Setup: the Windows installer. Installs for the current user, so it needs no administrator rights.
-;   iscc /DVersion=1.13.0 packaging\windows\installer.iss
+;   iscc /DVersion=1.14.0 packaging\windows\installer.iss
 ; With /DUpdate too: the small update installer, without the HD textures (installed ones stay). The game downloads it
 ; from a private update server and runs it with /SILENT /relaunch=1 (net/updates.py).
 ; The HD textures come from dist\textures (gfx/packgen.py makes them).

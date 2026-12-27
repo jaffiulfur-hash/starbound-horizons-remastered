@@ -116,7 +116,7 @@ pip install -r requirements.txt
 python packaging\windows\bootloader.py
 python -m starbound_remastered.gfx.packgen dist\textures
 pyinstaller --noconfirm packaging/windows/game.spec
-iscc /DVersion=1.13.0 packaging\windows\installer.iss
+iscc /DVersion=1.14.0 packaging\windows\installer.iss
 ```
 
 `bootloader.py` installs PyInstaller with a program file that asks for the fast GPU on PCs with two; it needs Visual

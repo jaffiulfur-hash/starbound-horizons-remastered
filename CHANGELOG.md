@@ -2,6 +2,13 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
+## 1.14.0 — 2026-12-27
+
+### Changed
+- **A new warp drive effect.** A bubble closes round the ship as the drive spools, a ring of light bursts out as it engages,
+  and you fly through a tunnel of streaking starlight and glowing plasma while the stars crowd forward. A second ring runs
+  ahead when you drop out. The Solar System's warp, which showed almost nothing, has it too.
+
 ## 1.13.0 — 2026-12-26
 
 ### Added

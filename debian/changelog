@@ -1,3 +1,9 @@
+starbound-horizons-remastered (1.14.0) unstable; urgency=medium
+
+  * A new warp drive effect, in the galaxy and in the Solar System.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Sun, 27 Dec 2026 12:00:00 +0000
+
 starbound-horizons-remastered (1.13.0) unstable; urgency=medium
 
   * Photo mode, milestones with rewards, and a paint shop at stations.

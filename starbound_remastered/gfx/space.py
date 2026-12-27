@@ -163,12 +163,14 @@ class SpaceView:
         heading = ship.heading
         beta = drive.beta if drive.folded else 0.0
         vdir = (heading.x, 0.0, heading.y)
+        if not drive.folded and (warped := warpfx.sky_beta(scene.warp_level)) > 1e-3:
+            beta = warped
         spec = self.galaxy_sky(world, detail(cfg, "star_density"), systems) if r.astronomical else None
         if spec is not None:
             r.astro_sky(view, spec, beta, vdir)
             window = getattr(getattr(scene, "app", None), "window", None)
             if window is not None:
-                window.adapt_range = (1.0, ADAPT_MAX)  # the eye opens to the dark between the stars
+                window.adapt_range = warpfx.adaptation(scene.warp_level, ADAPT_MAX)  # the eye opens to the dark between the stars
         else:
             r.sky(view, world.seed, nebula[world.seed % len(nebula)], 1.0, beta=beta, vdir=vdir)
         rel = view.rel
