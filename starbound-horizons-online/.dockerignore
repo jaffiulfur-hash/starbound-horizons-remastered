@@ -1,0 +1,7 @@
+**
+!requirements/server.txt
+!pyproject.toml
+!config
+!starbound_online
+**/__pycache__
+starbound_online/assets

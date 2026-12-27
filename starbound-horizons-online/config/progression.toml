@@ -1,0 +1,44 @@
+# Total XP needed for each level, starting at level 1. Beyond the end each level costs ``beyond`` more.
+levels = [0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400]
+beyond = 1200
+
+[unlocks]          # given once, on reaching the level
+2 = "scatter"
+3 = "capacitor"
+4 = "paint:aurora"
+6 = "paint:ember"
+8 = "paint:ivory"
+
+[start]
+credits = 120
+alloy = 20
+
+[blackout]
+rescue = 60        # pods you banked yourself
+crew_rescue = 40   # every pod the crew banked
+scan = 12
+kill = 6
+restart = 15
+repair = 0.2       # each point of hull mended
+escort = 0.3       # each second beside the carrier
+extracted = 50
+success = 60
+credits_per_rescue = 25
+solo = 0.7         # the solo route's share of XP and credits
+
+[heist]
+win = 120
+draw = 80
+loss = 60
+delivery = 40
+assist = 20
+kill = 8
+credits_win = 60
+credits_draw = 40
+credits_loss = 30
+
+[rating]
+start = 1200
+placements = 5
+k_placement = 64
+k = 24

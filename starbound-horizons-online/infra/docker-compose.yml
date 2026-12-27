@@ -1,0 +1,82 @@
+# Local development only. Three ways to use it:
+#   docker compose -f infra/docker-compose.yml up -d --wait postgres mail turn     what `python -m devtools.stack --docker` needs
+#   docker compose -f infra/docker-compose.yml --profile service up -d --build --wait     the whole service in containers
+#   docker compose -f infra/docker-compose.yml --profile service down              stop it (add -v to erase the database too)
+# Every port is open to this machine alone. The passwords here are for local use and are not secrets; see infra/deploy/ for real ones.
+name: starbound-online
+
+x-service: &service
+  image: starbound-online-service:local
+  build: {context: .., dockerfile: infra/Dockerfile}
+  profiles: [service]
+  environment: &env
+    SHO_DATABASE_URL: postgresql+asyncpg://sho:sho@postgres:5432/sho
+    SHO_TOKEN_SECRET: local-development-only-token-secret-000
+    SHO_WORKER_SECRET: local-development-only-worker-secret-00
+    SHO_TICKET_KEY_FILE: /keys/ticket-key.pem
+    SHO_TURN_SECRET: local-development-only-turn-secret
+    SHO_TURN_URLS: turn:127.0.0.1:3478?transport=udp,turn:127.0.0.1:3478?transport=tcp
+    SHO_SMTP_HOST: mail
+    SHO_SMTP_PORT: "1025"
+    SHO_RATE_LIMITS: "false"   # everyone comes from one address here; leave this out anywhere else
+    SHO_HOST: 0.0.0.0
+    SHO_BACKEND_URL: http://backend:8600
+    SHO_WORKER_HOST: 0.0.0.0
+    SHO_WORKER_OUTBOX: /outbox
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: sho, POSTGRES_PASSWORD: sho, POSTGRES_DB: sho}
+    ports: ["127.0.0.1:${SHO_POSTGRES_PORT:-5432}:5432"]
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U sho -h 127.0.0.1"], interval: 2s, timeout: 3s, retries: 30}
+
+  mail:   # catches every mail instead of sending it: http://127.0.0.1:8025
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+    healthcheck: {test: ["CMD", "/mailpit", "readyz"], interval: 2s, timeout: 3s, retries: 30}
+
+  turn:   # relays between clients on this machine: both ends of a relayed line are inside this container
+    image: coturn/coturn:4.7-alpine
+    command: ["-n", "--log-file=stdout", "--simple-log", "--listening-port=3478", "--relay-ip=127.0.0.1", "--allow-loopback-peers", "--use-auth-secret",
+              "--static-auth-secret=local-development-only-turn-secret", "--realm=sho.local", "--no-tls", "--no-dtls", "--no-cli"]
+    ports: ["127.0.0.1:3478:3478/udp", "127.0.0.1:3478:3478/tcp"]
+    healthcheck: {test: ["CMD-SHELL", "turnutils_stunclient -p 3478 127.0.0.1 | grep -q reflexive"], interval: 3s, timeout: 3s, retries: 20}
+
+  prepare:   # once: the ticket key, and the database brought up to date
+    <<: *service
+    user: root
+    restart: "no"
+    volumes: ["keys:/keys", "outbox:/outbox"]
+    command: ["sh", "-c", "test -f /keys/ticket-key.pem || starbound-online-admin make-key /keys/ticket-key.pem; chown -R sho /keys /outbox; starbound-online-admin migrate"]
+    depends_on: {postgres: {condition: service_healthy}}
+
+  backend:
+    <<: *service
+    command: ["starbound-online-server"]
+    ports: ["127.0.0.1:8600:8600"]
+    volumes: ["keys:/keys:ro"]
+    depends_on: {prepare: {condition: service_completed_successfully}, mail: {condition: service_healthy}}
+    healthcheck: &health {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8600/healthz', timeout=2)"], interval: 3s, timeout: 4s, retries: 20}
+
+  worker-local-a:
+    <<: *service
+    command: ["starbound-online-worker"]
+    environment: {<<: *env, SHO_WORKER_ID: local-a-1, SHO_WORKER_REGION: local-a, SHO_WORKER_PORT: "8701", SHO_WORKER_URL: "ws://127.0.0.1:8701"}
+    ports: ["127.0.0.1:8701:8701"]
+    volumes: ["outbox:/outbox"]
+    depends_on: {backend: {condition: service_healthy}}
+    healthcheck: {<<: *health, test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8701/healthz', timeout=2)"]}
+
+  worker-sim-b:   # a pretend far-away region, for trying the wider search
+    <<: *service
+    command: ["starbound-online-worker"]
+    environment: {<<: *env, SHO_WORKER_ID: sim-b-1, SHO_WORKER_REGION: sim-b, SHO_WORKER_PORT: "8702", SHO_WORKER_URL: "ws://127.0.0.1:8702", SHO_SIMULATED_DELAY_MS: "60"}
+    ports: ["127.0.0.1:8702:8702"]
+    volumes: ["outbox:/outbox"]
+    depends_on: {backend: {condition: service_healthy}}
+    healthcheck: {<<: *health, test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8702/healthz', timeout=2)"]}
+
+volumes: {database: , keys: , outbox: }

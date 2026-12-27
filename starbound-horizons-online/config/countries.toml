@@ -1,0 +1,29 @@
+# Country pools and the regions that serve them. Adding a country is an edit here and a restart (docs/deploying-a-country.md).
+#
+# location is shown to pilots word for word. Leave it empty unless you know where the machines are: the game then says
+# "location not stated" rather than guessing.
+
+[[region]]
+id = "local-a"
+name = "Local test region A"
+location = ""
+probe_url = "http://127.0.0.1:8701"
+
+[[region]]
+id = "sim-b"
+name = "Simulated region B"
+location = ""
+probe_url = "http://127.0.0.1:8702"
+simulated = true        # says so in the game
+
+[[country]]
+code = "IS"
+name = "Iceland"
+region = "local-a"
+wider = ["sim-b"]       # regions a match may be offered from, with everyone's consent
+
+[[country]]
+code = "ZZ"             # reserved for tests; not a real country
+name = "Fallback test pool"
+region = "sim-b"
+wider = ["local-a"]

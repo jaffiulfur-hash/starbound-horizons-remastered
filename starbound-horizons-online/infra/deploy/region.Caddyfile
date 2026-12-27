@@ -1,0 +1,4 @@
+{$SHO_DOMAIN} {
+	respond /metrics 404
+	reverse_proxy worker:8701
+}

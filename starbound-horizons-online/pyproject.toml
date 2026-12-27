@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "starbound-horizons-online"
+dynamic = ["version"]
+description = "Starbound Horizons Online: a multiplayer top-down space game of salvage and storms"
+requires-python = ">=3.12"
+dependencies = [
+    "aiortc>=1.14", "cryptography>=44", "httpx>=0.28", "keyring>=25", "msgpack>=1.1", "pygame-ce>=2.5.5", "pyjwt>=2.10",
+    "websockets>=15",
+]
+
+[project.optional-dependencies]
+# What the servers need beyond the dependencies above. requirements/server.txt leaves out what only the client uses.
+server = [
+    "alembic>=1.16", "argon2-cffi>=25.1", "asyncpg>=0.30", "aiosmtplib>=4", "email-validator>=2.2", "fastapi>=0.118",
+    "prometheus-client>=0.22", "pydantic-settings>=2.10", "sqlalchemy[asyncio]>=2.0.40", "uvicorn[standard]>=0.35",
+]
+dev = ["aiosmtpd>=1.4.6", "pytest>=8", "pytest-asyncio>=1.1", "pytest-xdist>=3.6", "ruff>=0.13", "pyinstaller>=6.15"]
+
+[project.scripts]
+starbound-online = "starbound_online.client.main:main"
+starbound-online-server = "starbound_online.backend.main:main"
+starbound-online-worker = "starbound_online.worker.main:main"
+starbound-online-admin = "starbound_online.backend.admin:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "starbound_online.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["starbound_online*"]
+
+[tool.setuptools.package-data]
+starbound_online = ["assets/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 128
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC"]
+ignore = ["E501", "B008", "E731", "I001", "ASYNC240"]
