@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 ACTIONS = (("up", "Thrust up", UP, "w"), ("down", "Thrust down", DOWN, "s"), ("left", "Thrust left", LEFT, "a"), ("right", "Thrust right", RIGHT, "d"),
            ("brake", "Brake", BRAKE, "left shift"), ("fire", "Fire", FIRE, "mouse 1"), ("ability", "Use utility module", ABILITY, "mouse 3"),
            ("interact", "Tow, restart, leave, pass", INTERACT, "e"), ("scan", "Scan a wreck", SCAN, "f"), ("diagnostics", "Show connection details", 0, "f3"))
-SPAN = 1080.0  # world units from the top of the screen to the bottom
+SPAN = 940.0  # world units from the top of the screen to the bottom
 
 
 def bindings(settings: dict) -> dict[str, str]:
@@ -210,22 +210,34 @@ class Flight:
         """The safe channels: faint in calm, bright when they matter. Edges and arrows show them without any colour."""
         surface, t = self.app.ui.surface, self.app.ui.t
         phase = view.mode["phase"]
-        glow = {"calm": 0.07, "warning": 0.2, "storm": 0.24}[phase]
+        glow = {"calm": 0.05, "warning": 0.2, "storm": 0.26}[phase]
         if phase == "storm":
             surface.fill((22, 10, 36), special_flags=pygame.BLEND_RGB_ADD)
-        fill, half = mix(t.space, t.friend, glow), bo.CHANNEL_HALF
-        edge = mix(t.space, t.friend, glow * 3)
+        half = bo.CHANNEL_HALF
+        edge = mix(t.space, t.friend, min(0.8, 0.12 + glow * 2.4))
         lanes = self.lanes(view)
+        # The light in the channels is added to what is behind it, from a small picture stretched over the screen.
+        small = pygame.Surface((int(self.w) // 6 + 1, int(self.h) // 6 + 1))
+        fill = mix((0, 0, 0), t.friend, glow)
+        for lane in lanes:
+            for a, b in zip(lane, lane[1:], strict=False):
+                length = math.hypot(b[0] - a[0], b[1] - a[1]) or 1
+                nx, ny = -(b[1] - a[1]) / length * half, (b[0] - a[0]) / length * half
+                corners = ((a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny))
+                pygame.draw.polygon(small, fill, [(px / 6, py / 6) for px, py in (self.at(*c) for c in corners)])
+            for p in lane:
+                px, py = self.at(*p)
+                pygame.draw.circle(small, fill, (px / 6, py / 6), half * self.zoom / 6)
+        gx, gy = self.at(*bo.GATE)
+        pygame.draw.circle(small, mix((0, 0, 0), t.signal, 0.13), (gx / 6, gy / 6), bo.GATE_RADIUS * self.zoom / 6)
+        surface.blit(pygame.transform.smoothscale(small, (small.get_width() * 6, small.get_height() * 6)), (0, 0), special_flags=pygame.BLEND_RGB_ADD)
         for lane in lanes:
             for a, b in zip(lane, lane[1:], strict=False):
                 length = math.hypot(b[0] - a[0], b[1] - a[1]) or 1
                 nx, ny = -(b[1] - a[1]) / length * half, (b[0] - a[0]) / length * half
                 quad = [self.at(a[0] + nx, a[1] + ny), self.at(b[0] + nx, b[1] + ny), self.at(b[0] - nx, b[1] - ny), self.at(a[0] - nx, a[1] - ny)]
-                pygame.draw.polygon(surface, fill, quad)
                 pygame.draw.aaline(surface, edge, quad[0], quad[1])
                 pygame.draw.aaline(surface, edge, quad[2], quad[3])
-            for p in lane[1:]:
-                pygame.draw.circle(surface, fill, self.at(*p), half * self.zoom)
         if phase != "calm":
             for lane in lanes:
                 for a, b in zip(lane, lane[1:], strict=False):
@@ -257,12 +269,11 @@ class Flight:
         x, y = self.at(*bo.GATE)
         r = bo.GATE_RADIUS * self.zoom
         if -r < x < self.w + r:
-            pygame.draw.circle(surface, mix(t.space, t.signal, 0.12), (x, y), r)
             pygame.draw.circle(surface, t.signal, (x, y), r, 2)
             for i in range(12):
                 a = now * 0.2 + math.tau * i / 12
                 pygame.draw.circle(surface, t.signal, (x + math.cos(a) * r, y + math.sin(a) * r), 3)
-            ui.text(x / ui.s, (y - r) / ui.s - 24, "Extraction gate", 15, t.signal, align="center")
+            ui.text(x / ui.s, (y - r) / ui.s + 12, "Extraction gate", 15, t.signal, align="center")
         for _id, wx, wy, scan, pod in view.mode["wrecks"]:
             x, y = self.at(wx, wy)
             if not (-200 < x < self.w + 200 and -200 < y < self.h + 200):
@@ -323,7 +334,7 @@ class Flight:
         mine, side = s.id == self.session.slot, self.side(s)
         color = t.foe if side == "foe" else t.friend
         stats = self.client.world.ships[s.id].stats if s.id in self.client.world.ships else None
-        r = (stats.radius if stats else 14 if s.kind == "raider" else 19) * self.zoom
+        r = (stats.radius if stats else 14 if s.kind == "raider" else 19) * self.zoom * 1.25  # drawn a little larger than it is hit
         paint = art.PAINT.get(self.client.roster[s.id].paint, art.PAINT["dusk"]) if s.id < 100 else (126, 74, 84)
         buttons = self.session.controls[0] if mine else 0
         speed = math.hypot(s.vx, s.vy)
@@ -561,7 +572,7 @@ class Flight:
         self.crew(view, k)
         (self.storm_clock if "wave" in view.mode else self.score_board)(view, k, now)
         if self.big and now < self.big[0]:
-            ui.text(ui.w / 2, 150, self.big[1], 30, self.big[2], True, "center")
+            ui.text(ui.w / 2, 168, self.big[1], 30, self.big[2], True, "center")
         y = ui.h - 250 * k
         for at, words, color in reversed(self.feed):
             if now - at < 7:
@@ -634,7 +645,7 @@ class Flight:
         me = view.me
         if banked and me is not None and me.state in (ACTIVE, DOWNED):
             # The choice the whole mission turns on, with its numbers.
-            y, w = 14 + 70 * k, 470 * k
+            y, w = 14 + 70 * k, 540 * k
             bonus, isotope = sum(25 * (p - 1) for p in banked), sum(p - 1 for p in banked)
             ui.panel((cx - w / 2, y, w, 50 * k), t.panel, t.line, 9)
             ui.text(cx - w / 2 + 14 * k, y + 5 * k, "Leave now", 14 * k, t.good, True)

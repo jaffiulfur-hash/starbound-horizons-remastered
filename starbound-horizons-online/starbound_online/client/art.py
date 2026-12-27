@@ -13,8 +13,8 @@ from .ui import Color, Theme, mix
 HULLS: dict[str, list[tuple[float, float]]] = {
     "kestrel": [(1.5, 0), (0.45, 0.32), (-0.35, 1.35), (-0.85, 1.25), (-0.45, 0.35), (-1.0, 0.25), (-0.8, 0), (-1.0, -0.25), (-0.45, -0.35), (-0.85, -1.25),
                 (-0.35, -1.35), (0.45, -0.32)],
-    "heron": [(1.05, 0.3), (0.65, 0.85), (-0.2, 1.2), (-1.05, 1.1), (-1.15, 0.45), (-0.85, 0.3), (-0.85, -0.3), (-1.15, -0.45), (-1.05, -1.1), (-0.2, -1.2),
-              (0.65, -0.85), (1.05, -0.3)],
+    "heron": [(1.15, 0.3), (0.55, 0.3), (0.75, 1.05), (-0.95, 1.3), (-1.2, 0.8), (-0.45, 0.6), (-0.5, 0.35), (-1.0, 0.35), (-1.0, -0.35), (-0.5, -0.35), (-0.45, -0.6),
+              (-1.2, -0.8), (-0.95, -1.3), (0.75, -1.05), (0.55, -0.3), (1.15, -0.3)],
     "swift": [(1.95, 0), (0.2, 0.28), (-0.6, 0.95), (-1.1, 0.95), (-0.7, 0.2), (-1.25, 0), (-0.7, -0.2), (-1.1, -0.95), (-0.6, -0.95), (0.2, -0.28)],
     "raider": [(1.2, 0.75), (0.25, 0.4), (-0.5, 1.2), (-0.95, 0.5), (-0.6, 0), (-0.95, -0.5), (-0.5, -1.2), (0.25, -0.4), (1.2, -0.75), (0.55, 0)],
     "hunter": [(1.5, 0.5), (0.9, 0.95), (-0.3, 1.15), (-1.25, 0.6), (-0.7, 0.25), (-0.7, -0.25), (-1.25, -0.6), (-0.3, -1.15), (0.9, -0.95), (1.5, -0.5),
@@ -116,7 +116,7 @@ class Sky:
     def _cloud(rng: random.Random, theme: Theme) -> pygame.Surface:
         small = pygame.Surface((96, 64))
         small.fill(theme.space)
-        for color, cx, cy in ((mix(theme.space, (70, 56, 130), 0.5), 26, 22), (mix(theme.space, (24, 92, 110), 0.45), 70, 44)):
+        for color, cx, cy in ((mix(theme.space, (70, 56, 130), 0.3), 26, 22), (mix(theme.space, (24, 92, 110), 0.26), 70, 44)):
             for _ in range(60):
                 blob = pygame.Surface((26, 26))
                 pygame.draw.circle(blob, tuple(max(0, (a - b) // 9) for a, b in zip(color, theme.space, strict=True)), (13, 13), rng.randint(5, 13))
@@ -157,3 +157,13 @@ def station(surface: pygame.Surface, x: float, y: float, r: float, t: float, the
     pygame.draw.circle(surface, dark, (x, y), r * 0.27)
     pygame.draw.circle(surface, steel, (x, y), r * 0.27, w)
     pygame.draw.circle(surface, mix(dark, theme.friend, 0.4), (x, y), r * 0.13)
+
+
+def icon(size: int) -> pygame.Surface:
+    """The program's icon: a ship over a storm-lit ring."""
+    out = pygame.Surface((size, size), pygame.SRCALPHA)
+    c = size / 2
+    pygame.draw.circle(out, (22, 26, 52), (c, c), size * 0.48)
+    pygame.draw.circle(out, (255, 186, 82), (c, c), size * 0.47, max(1, size // 28))
+    ship(out, "kestrel", c, c, size * 0.27, -math.pi / 4, PAINT["dusk"], (235, 240, 255))
+    return out

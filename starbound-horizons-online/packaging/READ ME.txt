@@ -1,0 +1,16 @@
+STARBOUND HORIZONS ONLINE
+
+Start StarboundHorizonsOnline.exe (Windows) or ./starbound-horizons-online (Linux; ./install.sh adds it to your menu).
+
+There is no public server yet. Put your server's address in the box on the first screen, or start with
+    --server https://your.server
+"Take a tutorial offline" works without one.
+
+Windows may warn about an unknown publisher: this build isn't signed.
+
+W A S D fly   Shift brakes   mouse aims   left button fires   right button uses your utility
+F scans a wreck (hold)   E tows, lets go, restarts a teammate, leaves at the gate   F3 connection details   Esc menu
+Every control can be changed under Settings.
+
+Settings are kept in %LOCALAPPDATA%\StarboundHorizonsOnline or ~/.local/share/starbound-horizons-online.
+Licences of everything inside are in the licences folder.

@@ -1,0 +1,73 @@
+# A starting point for real machines. Nothing here is started by local development, CI or a release. Read docs/deploying-a-country.md first.
+#   the central machine:  docker compose --env-file central.env --profile central up -d
+#   a region's machine:   docker compose --env-file region.env --profile region up -d
+name: starbound-online
+
+x-image: &image
+  image: ${SHO_IMAGE:?the image you built and pushed, with its version, e.g. registry.example.org/sho:0.1.0}
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: &logging {driver: json-file, options: {max-size: 20m, max-file: "10"}}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    profiles: [central]
+    restart: unless-stopped
+    environment: {POSTGRES_USER: sho, POSTGRES_DB: sho, POSTGRES_PASSWORD_FILE: /run/secrets/database}
+    secrets: [database]
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U sho -h 127.0.0.1"], interval: 5s, timeout: 3s, retries: 20}
+    logging: *logging
+
+  backend:
+    <<: *image
+    profiles: [central]
+    command: ["starbound-online-server"]
+    env_file: [central.env]
+    environment: {SHO_HOST: 0.0.0.0, SHO_TICKET_KEY_FILE: /run/secrets/ticket_key, SHO_COUNTRIES_FILE: /countries.toml}
+    secrets: [{source: ticket_key, uid: "10001", mode: 0400}]
+    volumes: ["./countries.toml:/countries.toml:ro"]
+    depends_on: {postgres: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8600/healthz', timeout=2)"], interval: 10s, timeout: 4s, retries: 6}
+
+  worker:
+    <<: *image
+    profiles: [region]
+    command: ["starbound-online-worker"]
+    env_file: [region.env]
+    environment: {SHO_WORKER_HOST: 0.0.0.0, SHO_WORKER_OUTBOX: /outbox}
+    volumes: ["outbox:/outbox"]   # results not handed in yet: survives restarts
+    stop_grace_period: 30s
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8701/healthz', timeout=2)"], interval: 10s, timeout: 4s, retries: 6}
+
+  turn:
+    image: coturn/coturn:4.7-alpine
+    profiles: [region]
+    restart: unless-stopped
+    network_mode: host
+    # It must never be a way into the region's own network, so every private range is refused.
+    command: ["-n", "--log-file=stdout", "--simple-log", "--listening-port=3478", "--external-ip=${SHO_PUBLIC_IP:-}", "--use-auth-secret",
+              "--static-auth-secret=${SHO_TURN_SECRET:-}", "--realm=${SHO_DOMAIN:-}", "--no-cli", "--no-tls", "--no-dtls", "--stale-nonce=600",
+              "--user-quota=12", "--total-quota=1200", "--max-bps=64000", "--min-port=49160", "--max-port=50360", "--no-multicast-peers",
+              "--denied-peer-ip=0.0.0.0-0.255.255.255", "--denied-peer-ip=10.0.0.0-10.255.255.255", "--denied-peer-ip=100.64.0.0-100.127.255.255",
+              "--denied-peer-ip=127.0.0.0-127.255.255.255", "--denied-peer-ip=169.254.0.0-169.254.255.255", "--denied-peer-ip=172.16.0.0-172.31.255.255",
+              "--denied-peer-ip=192.168.0.0-192.168.255.255"]
+    logging: *logging
+
+  proxy:   # TLS, with certificates it fetches by itself
+    image: caddy:2-alpine
+    profiles: [central, region]
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: {SHO_DOMAIN: "${SHO_DOMAIN:?the name players connect to}"}
+    volumes: ["./${SHO_CADDYFILE:?central.Caddyfile or region.Caddyfile}:/etc/caddy/Caddyfile:ro", "certificates:/data"]
+    logging: *logging
+
+secrets:
+  database: {file: ./secrets/database}
+  ticket_key: {file: ./secrets/ticket-key.pem}
+volumes: {database: , outbox: , certificates: }

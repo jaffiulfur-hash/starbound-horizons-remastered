@@ -1,0 +1,122 @@
+# Starbound Horizons Online: tests on Linux and Windows, standalone builds of both, and the service in containers.
+# A tag online-v0.1.0 also puts the builds on a draft release. The original game has its own workflows and tags.
+name: Online
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["online-v*"]
+    paths: ["starbound-horizons-online/**", ".github/workflows/online.yml"]
+  pull_request:
+    paths: ["starbound-horizons-online/**", ".github/workflows/online.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: online-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run: {shell: bash, working-directory: starbound-horizons-online}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [units, end-to-end]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: {POSTGRES_USER: sho, POSTGRES_PASSWORD: sho, POSTGRES_DB: sho}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U sho" --health-interval 3s --health-timeout 3s --health-retries 20
+    env: {SDL_VIDEODRIVER: dummy, SDL_AUDIODRIVER: dummy}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: starbound-horizons-online/requirements/dev.txt}
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -y -q coturn
+          sudo systemctl disable --now coturn || true
+          pip install -q --require-hashes -r requirements/dev.txt
+      - if: matrix.part == 'units'
+        run: |
+          ruff check .
+          python -m pytest -q -rs -n 4 --ignore tests/test_end_to_end.py --ignore tests/test_nat.py -k "not milestone"
+          sudo --preserve-env=PATH env PYTHONPATH=. "$(which python)" -m pytest -q -rs tests/test_nat.py
+      - if: matrix.part == 'end-to-end'
+        run: python -m pytest -q -rs tests/test_end_to_end.py tests/test_desktop.py -k "end_to_end or milestone"
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env: {SDL_VIDEODRIVER: dummy, SDL_AUDIODRIVER: dummy, PGPASSWORD: root, SHO_TEST_DATABASE: "postgresql+asyncpg://postgres:root@127.0.0.1:5432/postgres"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: starbound-horizons-online/requirements/dev.txt}
+      - shell: pwsh
+        run: |
+          Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service
+          pip install -q --require-hashes -r requirements/dev.txt
+      # coturn doesn't run on Windows, so what needs a relay is skipped here and says so.
+      - run: python -m pytest -q -rs -n 3 --ignore tests/test_end_to_end.py -k "not milestone"
+      - run: python -m pytest -q -rs tests/test_end_to_end.py tests/test_desktop.py -k "end_to_end or milestone"
+
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: starbound-horizons-online/requirements/dev.txt}
+      - run: |
+          pip install -q --require-hashes -r requirements/dev.txt
+          python packaging/build.py
+      - uses: actions/upload-artifact@v7
+        with: {name: "online-${{ matrix.os }}", path: starbound-horizons-online/dist/*, compression-level: 0, if-no-files-found: error, retention-days: 14}
+
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: starbound-horizons-online/requirements/client.txt}
+      - run: pip install -q --require-hashes -r requirements/client.txt
+      - run: docker compose -f infra/docker-compose.yml --profile service up -d --build --wait
+      - name: Two pilots play through the relay
+        run: |
+          for i in 1 2; do
+            SHO_DATA_DIR=$RUNNER_TEMP timeout 150 python -m starbound_online.client.headless --email c$i@test.example --password "correct horse battery" \
+              --register --mail http://127.0.0.1:8025 --profile c$i --country IS --preset blackout --timeout 120 > c$i.log &
+          done
+          wait -n && wait -n
+          grep -h '"receipt"' c1.log c2.log | wc -l | grep -qx 2
+      - run: |
+          python infra/backup.py backup $RUNNER_TEMP/b.dump --compose infra/docker-compose.yml
+          python infra/backup.py check $RUNNER_TEMP/b.dump --compose infra/docker-compose.yml
+      - if: failure()
+        run: docker compose -f infra/docker-compose.yml --profile service logs --tail 80; tail -n 5 c?.log
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/online-v')
+    needs: [linux, windows, package, containers]
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v7
+      - run: test "${GITHUB_REF_NAME#online-v}" = "$(sed -n 's/^__version__ = "\(.*\)"/\1/p' starbound_online/__init__.py)"
+      - uses: actions/download-artifact@v8
+        with: {path: starbound-horizons-online/out, merge-multiple: true}
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh release create "$GITHUB_REF_NAME" --draft --latest=false --title "Starbound Horizons Online ${GITHUB_REF_NAME#online-v}" --notes-file CHANGELOG.md out/*

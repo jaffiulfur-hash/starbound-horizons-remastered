@@ -10,9 +10,13 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import secrets
 import sys
 import time
+import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from typing import Any
 
 from . import autopilot
 from .api import ApiError
@@ -25,13 +29,26 @@ def out(**what: object) -> None:
 
 
 def read_code(url: str, email: str, seconds: float = 15) -> str:
-    """The newest confirmation code in the development mail catcher."""
+    """The newest confirmation code in the development mail catcher: this project's own, or the Mailpit of infra/docker-compose.yml."""
+    def letters() -> Iterator[tuple[str, str]]:
+        def get(path: str) -> Any:
+            with urllib.request.urlopen(url + path, timeout=5) as r:
+                return json.load(r)
+
+        try:
+            for m in get("/messages"):
+                yield " ".join(m["to"]) if isinstance(m["to"], list) else m["to"], m["body"]
+        except urllib.error.HTTPError:
+            for m in get("/api/v1/messages?limit=50")["messages"]:
+                to = " ".join(x["Address"] for x in m["To"])
+                if email in to:
+                    yield to, get(f"/api/v1/message/{m['ID']}")["Text"]
+
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        with urllib.request.urlopen(url + "/messages", timeout=5) as r:
-            for m in json.load(r):
-                if email in m["to"] and "code is " in m["body"]:
-                    return m["body"].split("code is ")[1].split()[0]
+        for to, body in letters():
+            if email in to and "code is " in body:
+                return body.split("code is ")[1].split()[0]
         time.sleep(0.1)
     raise SystemExit("no confirmation mail came")
 
@@ -48,7 +65,7 @@ async def sign_in(core: Core, args: argparse.Namespace) -> None:
     if changes:
         await core.set_account(**changes)
     if not core.pilots:
-        await core.create_pilot(args.callsign or f"Bot {int(time.time() * 1000) % 10**9}")
+        await core.create_pilot(args.callsign or f"Bot {secrets.randbelow(10**9)}")
     await core.choose_pilot(core.pilots[0]["id"])
     while not core.online:  # noqa: ASYNC110
         await asyncio.sleep(0.05)

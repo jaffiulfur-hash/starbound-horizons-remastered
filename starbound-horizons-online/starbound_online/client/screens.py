@@ -261,9 +261,9 @@ def station(app: App) -> None:
         ui.wrap(x + 70, y + 46, words, w - 96, 15, t.dim)
         by, bx = y + 116, x + 70
         if not done.get(key):
-            if ui.button("Take the tutorial first", (bx, by, 210, 38), "main", name=f"tutorial:{key}"):
+            if ui.button("Tutorial first", (bx, by, 140, 38), "main", name=f"tutorial:{key}"):
                 app.start_tutorial(key)
-            bx += 220
+            bx += 150
         elif ui.button("Tutorial", (x + w - 98, by + 4, 80, 30), "quiet", name=f"tutorial:{key}", size=14):
             app.start_tutorial(key)
         main = "main" if done.get(key) else "plain"

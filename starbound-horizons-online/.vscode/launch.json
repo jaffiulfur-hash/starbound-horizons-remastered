@@ -1,0 +1,9 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {"name": "Game", "type": "debugpy", "request": "launch", "module": "starbound_online.client.main", "cwd": "${workspaceFolder}"},
+        {"name": "Game, second window", "type": "debugpy", "request": "launch", "module": "starbound_online.client.main", "args": ["--profile", "second"], "cwd": "${workspaceFolder}"},
+        {"name": "Services (Docker)", "type": "debugpy", "request": "launch", "module": "devtools.stack", "args": ["--docker"], "cwd": "${workspaceFolder}", "subProcess": true},
+        {"name": "Two clients", "type": "debugpy", "request": "launch", "module": "devtools.two_clients", "cwd": "${workspaceFolder}"}
+    ]
+}

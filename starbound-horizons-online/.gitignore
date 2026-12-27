@@ -8,3 +8,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+
+# real machines
+infra/deploy/*.env
+infra/deploy/secrets/
+infra/deploy/countries.toml
+backups/
+.venv/

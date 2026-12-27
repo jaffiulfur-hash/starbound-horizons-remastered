@@ -36,6 +36,7 @@ class App:
         self.size = size
         self.window()
         pygame.display.set_caption("Starbound Horizons Online")
+        pygame.display.set_icon(art.icon(64))
         pygame.key.set_repeat(400, 35)
         self.ui = UI(pygame.display.get_surface())
         self.sounds = Sounds(store.settings["volume"])
@@ -249,7 +250,7 @@ class App:
         while core.notices:
             kind, words = core.notices.popleft()
             self.toast(words, kind)
-        if core.account is None and self.screen in HUB | {"pilots", "verify"} and "signout" not in self.busy:
+        if core.account is None and self.screen in HUB - {"settings"} | {"pilots", "verify"} and "signout" not in self.busy:
             self.flight = None
             self.go("signin")
         ready = core.ready is not None

@@ -1,0 +1,5 @@
+{$SHO_DOMAIN} {
+	# Metrics are for you, not for the world: read them inside the machine.
+	respond /metrics 404
+	reverse_proxy backend:8600
+}

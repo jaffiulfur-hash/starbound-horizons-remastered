@@ -13,6 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# What the servers need beyond the dependencies above. requirements/server.txt leaves out what only the client uses.
 server = [
     "alembic>=1.16", "argon2-cffi>=25.1", "asyncpg>=0.30", "aiosmtplib>=4", "email-validator>=2.2", "fastapi>=0.118",
     "prometheus-client>=0.22", "pydantic-settings>=2.10", "sqlalchemy[asyncio]>=2.0.40", "uvicorn[standard]>=0.35",
