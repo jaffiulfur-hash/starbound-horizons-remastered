@@ -15,9 +15,18 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def answers(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=2):
+            return True
+    except OSError:
+        return False
 
 
 def main() -> None:
@@ -25,9 +34,12 @@ def main() -> None:
     p.add_argument("-n", type=int, default=2, help="how many windows")
     p.add_argument("--auto", action="store_true", help="sign up, crew up and fly by script")
     p.add_argument("--server", default="http://127.0.0.1:8600")
-    p.add_argument("--mail", default="http://127.0.0.1:8625")
+    p.add_argument("--mail", help="the mail catcher (found by itself on its usual ports)")
     p.add_argument("--shots", type=Path, help="with --auto: keep pictures of every screen in this folder")
     args = p.parse_args()
+    args.mail = args.mail or next((u for u in ("http://127.0.0.1:8625", "http://127.0.0.1:8025") if answers(u)), "http://127.0.0.1:8625")
+    if not answers(args.server + "/healthz"):
+        sys.exit(f"Nothing answers at {args.server}. Start the service first: python -m devtools.stack")
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
     procs, run = [], int(time.time()) % 10**6
     code = Path(tempfile.mkdtemp()) / "code"
