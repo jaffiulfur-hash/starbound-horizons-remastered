@@ -15,6 +15,10 @@ All notable changes to Starbound Horizons Remastered. Released versions match `d
 - **A larger sky** in the Cinematic style: a Milky Way about twice as wide, larger dust clouds with finer threads, larger
   nebulae with open filaments, a near galaxy, and a sharper picture at every quality.
 
+### Fixed
+- **A crash in flight**, at the start of about one new flight in forty: near a star without planets the light on the ship
+  could divide by zero. It could also be dimmed by the wrong star's distance.
+
 ## 1.12.0 — 2026-12-26
 
 ### Added
