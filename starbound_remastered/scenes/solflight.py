@@ -1055,7 +1055,8 @@ class SolFlightScene(Scene):
                 from starbound_remastered.gfx import humanoid
 
                 casters += [Caster(r.model_mesh(("human", n), lambda n=n: humanoid.build_part(n)), mx) for n, mx in parts]
-                casters += [Caster(mesh, mx) for _, mesh, mx, _, _ in sv.moon.frontier_props(self.world, session, alpha)]
+                sv.moon.frontier_props(self.world, session, alpha)
+                casters += sv.moon.prop_casters(view)
                 sv.moon.shadows(view, casters)
             if session.galaxy:
                 self._galaxy_sky(r, view)  # planetfall: the home galaxy's sky (the render spaces are one)

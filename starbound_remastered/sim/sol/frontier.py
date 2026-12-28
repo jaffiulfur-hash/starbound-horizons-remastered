@@ -645,10 +645,11 @@ class Frontier:
 
     def sell_value(self, world: Any) -> tuple[int, int]:
         """(units, credits) for the resources in the hold."""
+        from starbound_remastered.content.items import item
         from starbound_remastered.content.resources import RESOURCES
 
         cargo = {i: n for i, n in world.ship.cargo.items.items() if i in RESOURCES and n > 0}
-        return sum(cargo.values()), round(sum(RESOURCES[i].value * n for i, n in cargo.items()) * BUY_FACTOR)
+        return sum(cargo.values()), round(sum(item(i).value * n for i, n in cargo.items()) * BUY_FACTOR)
 
     def sell(self, world: Any, session: Any) -> int:
         """Sell the hold's resources to the base; returns the credits."""

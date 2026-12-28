@@ -226,7 +226,7 @@ class SurfaceGround:
     def __init__(self, body: Body, cache: terrain.HeightCache | None = None) -> None:
         self.body = body
         self.surface = terrain.surface_for(body.id)
-        self.cache = cache if cache is not None else terrain.HeightCache(size=3, surface=self.surface)
+        self.cache = cache if cache is not None else terrain.HeightCache(size=4, surface=self.surface)
         self._rock_cache: tuple[Vec3, list[terrain.Rock]] | None = None
 
     @property
@@ -247,9 +247,9 @@ class SurfaceGround:
         s2 = n[2] * n[2]
         return a * c / math.sqrt(c * c * (1.0 - s2) + a * a * s2)
 
-    def normal(self, d: Vec3) -> Vec3:
+    def normal(self, d: Vec3, user: str = "eva") -> Vec3:
         if self.surface is not None:
-            n = self.cache.normal(d, self.finest, "eva")
+            n = self.cache.normal(d, self.finest, user)
             return (float(n[0]), float(n[1]), float(n[2]))
         return _unit(d)
 

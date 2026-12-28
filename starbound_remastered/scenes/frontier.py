@@ -76,6 +76,7 @@ class FrontierScene(MenuScene):
     # Pages -------------------------------------------------------------------------------------------------
     def open(self, page: str) -> None:
         self.page = page
+        self._entry = self._entry if page else ""
         self._confirm_drop = False
         self.menu.index = self.menu.scroll = 0
         self.menu.items = []
@@ -475,7 +476,7 @@ class FrontierEndingScene(Scene):
         north = np.cross(up_b, east)
         k = self.time / self.length
         a = 0.6 + 1.7 * k
-        reach, rise = 210.0 + 90.0 * k, 26.0 + 95.0 * k * k
+        reach, rise = 165.0 + 75.0 * k, 20.0 + 85.0 * k * k
         eye_b = pad + (north * math.cos(a) + east * math.sin(a)) * reach + up_b * rise
         n = float(np.linalg.norm(eye_b))
         ground = float(np.linalg.norm(rules.ground(tuple(float(v) / n for v in eye_b))))

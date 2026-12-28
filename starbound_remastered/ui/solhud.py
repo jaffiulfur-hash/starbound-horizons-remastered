@@ -483,7 +483,7 @@ class SolHud:
         self._blocks.append(rect)
         x, y = rect.x + c.px(22), rect.y + c.px(16)
         right = rect.right - c.px(22)
-        c.text("ROVER" if eva.driving else "EXTRAVEHICULAR", (x, y), 14, UI["accent"], "bold")
+        c.text("ROVER · FEEDING YOUR SUIT" if eva.driving else "EXTRAVEHICULAR", (x, y), 14, UI["accent"], "bold")
         c.text(f"{eva.speed:.1f} m/s", (right, y), 14, UI["text"], "medium", align="right")
         blink = int(self.scene.time * 4) % 2 == 0
         rows = (("O₂", eva.o2 / eva.o2_max, eva.o2, PALETTE["ice"]), ("BATTERY", eva.power / eva.power_max, eva.power,
@@ -519,17 +519,19 @@ class SolHud:
             self._expedition(c, rect, exp, eva, blink)
         kind, prompt = self.scene.world.frontier.prompt(session) if not near else ("", "")
         hints = [("thrust", "DRIVE" if eva.driving else "WALK"), ("rotate_left", "TURN"),
-                 ("sprint", "FAST" if eva.driving else "LOPE"), ("leap", "JUMP"),
-                 ("interact", "BOARD" if near else "STEP OFF" if kind == "leave" else "USE" if kind else "SURVEY" if site is not None else "SAMPLE"), ("flashlight", "LAMP"),
-                 ("camera_view", "VIEW")]
+                 ("sprint", "FAST" if eva.driving else "LOPE"),
+                 *(() if eva.driving else (("leap", "JUMP"),)),
+                 ("interact", "BOARD" if near else "STEP OFF" if kind == "leave" else "USE" if kind
+                  else "SURVEY" if site is not None else "SAMPLE"),
+                 ("flashlight", "LAMP"), ("camera_view", "VIEW")]
         hx = rect.x + c.px(4)
-        hy = rect.bottom - c.px(30)
+        hy = rect.bottom - c.px(44)
         for action, label in hints:
+            if hx + c.px(74) > rect.right:  # a second row
+                hx, hy = rect.x + c.px(4), hy + c.px(21)
             cap = c.key_cap(key_for(app, action), (hx + c.px(16), hy), 11)
             t = c.text(label, (cap.right + c.px(4), hy + c.px(2)), 11, UI["text_dim"], "condensed")
             hx = t.right - c.px(8)
-        if eva.driving:
-            c.text("IT FEEDS YOUR SUIT", (right, y + c.px(18)), 10, UI["text_dim"], "condensed", align="right")
         self._frontier_prompt(c, kind, prompt)
         if near:
             c.text("AT THE LADDER - BOARD THE SHIP", (c.width // 2, c.height // 2 + c.px(120)), 16, UI["good"],

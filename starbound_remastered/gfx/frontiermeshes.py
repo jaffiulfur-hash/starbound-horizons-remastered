@@ -308,7 +308,7 @@ def stranded() -> MeshData:
 
 # The base -----------------------------------------------------------------------------------------------------------
 def _window(x: float, y: float, z: float, yaw: float = 0.0, size: float = 0.55) -> MeshData:
-    mesh = box(size, size * 0.75, 0.06, WARM, (0.0, 0.2, 1.0))
+    mesh = box(size, size * 0.75, 0.06, WARM, GLOW)
     mesh.merge(box(size * 1.25, size * 0.95, 0.04, DARK, DARK_METAL).moved(dz=-0.02))
     return mesh.moved(x, y, z, yaw=yaw)
 
@@ -338,13 +338,14 @@ def habitat() -> MeshData:
         for x in (-3.6, 3.0):
             mesh.merge(box(0.3, 0.9, 2.6, DARK, DARK_METAL).moved(dx=x, dy=0.35, dz=z))
     # Soil bags along the roof: the shield against radiation.
-    for i in range(9):
-        for j in range(5):
-            mesh.merge(box(0.78, 0.34, 1.05, SOIL, MATTE).moved(
-                dx=-3.4 + i * 0.8 + 0.1 * (j % 2), dy=3.62 - 0.12 * abs(j - 2) ** 2 + 0.05 * math.sin(i * 2.1 + j),
-                dz=(j - 2) * 1.12, roll=-0.18 * (j - 2), yaw=0.06 * math.sin(i * 5 + j * 3)))
+    for side in (-1.9, 1.9):
+        for i in range(8):
+            for j in range(-3, 4):
+                a = j * 0.33 + 0.03 * math.sin(i * 5.0 + j * 3.0)
+                mesh.merge(box(0.84, 0.3, 0.68, SOIL, MATTE).moved(roll=a).moved(
+                    dx=-3.0 + i * 0.86 + 0.2 * (j % 2), dy=1.9 + 1.92 * math.cos(a), dz=side + 1.92 * math.sin(a)))
     mesh.merge(_airlock().moved(dx=3.6))
-    mesh.merge(_dome(0.95, WARM, (0.0, 0.12, 0.55), 6, 18).moved(dx=-4.0, dy=3.35))
+    mesh.merge(_dome(0.95, WARM, (0.0, 0.12, 0.55), 6, 18).moved(dx=-4.0, dy=3.5))
     mesh.merge(_post(1.05, 0.3, GREY, METAL, 18).moved(dx=-4.0, dy=3.1))
     mesh.merge(_post(0.04, 3.2, SILVER, METAL, 6).moved(dx=-2.0, dy=3.8, dz=2.4))
     mesh.merge(box(0.14, 0.14, 0.14, RED, GLOW).moved(dx=-2.0, dy=7.0, dz=2.4))
@@ -516,6 +517,11 @@ BUILDERS: dict[str, Callable[[], MeshData]] = {
     "seismometer": seismometer, "drill": drill, "dish": dish, "relay": relay, "crates": crates, "crate": crate,
     "wreck": wreck, "stranded": stranded, "habitat": habitat, "solar": solar, "isru": isru, "reactor": reactor,
     "mast": mast, "pad": landing_pad, "dome": greenhouse, "garage": garage, "observatory": observatory,
+}
+#: The colour of a prop's lit parts (a mesh has one); warm white for the rest.
+LIT: dict[str, tuple[float, float, float]] = {
+    "reactor": CYAN, "isru": linear((255, 150, 60)), "dome": linear((255, 170, 230)), "relay": RED, "wreck": RED,
+    "seismometer": linear((120, 255, 150)),
 }
 #: Glows over a prop's own lights: (x, y, z) in its frame, size, colour, strength, blink period (s, 0 steady).
 LIGHTS: dict[str, tuple[tuple[tuple[float, float, float], float, tuple[float, float, float], float, float], ...]] = {

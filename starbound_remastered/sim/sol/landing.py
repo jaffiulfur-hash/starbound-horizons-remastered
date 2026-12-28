@@ -134,7 +134,9 @@ class Ground:
         c = self._caches.get(body_id)
         s = terrain.surface_for(body_id)
         if c is None or (s is not None and c.surface is not s):
-            c = terrain.HeightCache(size=6, surface=s)
+            # On foot by a parked rover, eight patches are in use (the ship, the radar's three details, the walker,
+            # the rover, two cameras). With fewer kept, each frame rebuilt them all: 40 ms.
+            c = terrain.HeightCache(size=12, surface=s)
             self._caches[body_id] = c
         return c
 

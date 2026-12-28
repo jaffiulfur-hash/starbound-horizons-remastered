@@ -394,6 +394,7 @@ class SolSession:
     #: surveyed), for drawing. Not saved (the world keeps it).
     region: Any = field(default=None, repr=False)
     _blocks_at: float = field(default=0.0, repr=False)
+    _final_at: float = field(default=-1e9, repr=False)  # when the autoland last called its final descent
     # Derived each step (not saved):
     reference: str = "earth"
     altitude: float = 0.0
@@ -1796,7 +1797,8 @@ class SolSession:
             else:
                 self._settle = 0.0
         if phase != self.autoland:
-            if phase == "hover":
+            if phase == "hover" and not 0.0 <= self.t - self._final_at < 60.0:  # once, though the phase may waver
+                self._final_at = self.t
                 self.events.append(SolEvent("AUTOLAND: FINAL DESCENT", "info"))
             self.autoland = phase
         if height < A.GEAR_AT and not self.gear_down:

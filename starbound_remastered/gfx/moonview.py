@@ -50,6 +50,7 @@ FEATURE_RANGE = 900.0  # m: deposits, structures and vents looked up within this
 DEPOSIT_DRAW = 300.0  # m: a deposit's crystals (under half a metre) drawn within this; past it they are specks
 FEATURE_ALTITUDE = 3000.0  # m: and only this low
 PROP_RANGE = 9000.0  # m: the Lunar Frontier's props looked up within this of the eye
+PROP_SHADOW = 600.0  # m: a prop casts its shadow within this of the eye
 PROP_ALTITUDE = 6000.0  # m: and only this low
 #: The rover's headlights, and the flood light over the base's habitat: intensity, cone (outer, inner, degrees).
 HEADLIGHT = 0.05
@@ -362,7 +363,8 @@ class MoonView:
                 p, h = eva.interpolated(alpha)
             else:
                 p, h = eva.rover.pos, eva.rover.heading
-            n = eva.surface().normal(p)
+            # Parked, it has a ground patch of its own: the walker's would be rebuilt every frame for the two.
+            n = eva.surface().normal(p, "eva" if eva.driving else "rover")
             standing.append(("rover", p, (n, h), 0.0))
         for kind, p, pose, turn in standing:
             if pose is None:
@@ -378,14 +380,20 @@ class MoonView:
             self._props.append((kind, mesh, _matrix(axes, at), axes, at))
         return self._props
 
+    def prop_casters(self, view: Any) -> list[Caster]:
+        """The props near enough for their shadows to be seen."""
+        eye = np.asarray(view.eye)
+        return [Caster(mesh, m) for _, mesh, m, _, at in self._props if float(np.linalg.norm(at - eye)) < PROP_SHADOW]
+
     def draw_frontier(self, session: Any, time: float) -> None:
         """The props of ``frontier_props``, their lamps glowing."""
-        from starbound_remastered.gfx.frontiermeshes import LIGHTS
+        from starbound_remastered.gfx.frontiermeshes import LIGHTS, LIT, WARM
 
         r = self.r
         dark = 1.0 - min(1.0, session.sunlit * 1.5) * 0.7
         for kind, mesh, matrix, axes, at in self._props:
-            r.model(mesh, matrix, wear=0.22 if kind in ("rover", "wreck") else 0.1)
+            r.model(mesh, matrix, emissive=LIT.get(kind, WARM), emissive_gain=0.7 + 1.1 * dark,
+                    wear=0.22 if kind in ("rover", "wreck") else 0.1)
             for p, size, colour, strength, blink in LIGHTS.get(kind, ()):
                 if blink and (time / blink) % 1.0 > 0.35:
                     continue
