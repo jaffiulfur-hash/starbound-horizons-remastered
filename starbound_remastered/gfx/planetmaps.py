@@ -334,15 +334,18 @@ def maps_bytes(size: int, clouds: bool) -> int:
 class PlanetAtlas:
     """Per-renderer cache of baked planet maps."""
 
-    def __init__(self, ctx: moderngl.Context, bakery: bake.Bakery, quality: str) -> None:
+    def __init__(self, ctx: moderngl.Context, bakery: bake.Bakery, quality: str, programs: bool = True) -> None:
         self.ctx = ctx
         self.bakery = bakery
         self.quality = quality
         self.entries: OrderedDict[tuple, PlanetMaps] = OrderedDict()
-        self.bake_prog = ctx.program(vertex_shader=bake.BAKE_VS, fragment_shader=PLANET_BAKE_FS)
-        self.grad_prog = ctx.program(vertex_shader=bake.BAKE_VS, fragment_shader=PLANET_GRAD_FS)
-        self.cloud_prog = ctx.program(vertex_shader=bake.BAKE_VS, fragment_shader=PLANET_CLOUD_FS)
-        self.vaos = {p: ctx.vertex_array(p, []) for p in (self.bake_prog, self.grad_prog, self.cloud_prog)}
+        self.bake_prog = self.grad_prog = self.cloud_prog = None
+        self.vaos: dict[Any, Any] = {}
+        if programs:  # (``gfx.solmaps`` brings its own)
+            self.bake_prog = ctx.program(vertex_shader=bake.BAKE_VS, fragment_shader=PLANET_BAKE_FS)
+            self.grad_prog = ctx.program(vertex_shader=bake.BAKE_VS, fragment_shader=PLANET_GRAD_FS)
+            self.cloud_prog = ctx.program(vertex_shader=bake.BAKE_VS, fragment_shader=PLANET_CLOUD_FS)
+            self.vaos = {p: ctx.vertex_array(p, []) for p in (self.bake_prog, self.grad_prog, self.cloud_prog)}
         self.baked = 0
 
     @property
@@ -481,4 +484,5 @@ class PlanetAtlas:
         for vao in self.vaos.values():
             vao.release()
         for p in (self.bake_prog, self.grad_prog, self.cloud_prog):
-            p.release()
+            if p is not None:
+                p.release()
