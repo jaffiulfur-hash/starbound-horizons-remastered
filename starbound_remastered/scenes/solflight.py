@@ -150,6 +150,9 @@ class SolFlightScene(Scene):
         self.approaching = False
         from starbound_remastered.gfx.astronaut import EvaCamera
 
+        from starbound_remastered.ui.transmission import TransmissionPanel
+
+        self.transmissions = TransmissionPanel(app.audio)  # the Lunar Frontier's cast
         self.eva_camera = EvaCamera()
         self.eva_camera.fov_degrees = cfg.fov
         from starbound_remastered.sim.telescope import Telescope
@@ -290,6 +293,8 @@ class SolFlightScene(Scene):
             self.app.scenes.push(InventoryScene(self.app, world, self))
         elif action == "sol_dock":
             self.depot_action()
+        elif action == "frontier":
+            self.open_frontier()
         elif action == "mining_site" and session.eva is None:
             self.target_mining_site()
         elif action == "warp":
@@ -349,10 +354,13 @@ class SolFlightScene(Scene):
             exp = session.eva.expedition
             survey = exp.survey(session.eva.pos) if exp is not None and not (
                 ship is not None and session.eva.near_hatch(*ship)) else None
+            work = "" if ship is not None and session.eva.near_hatch(*ship) else world.frontier.interact(session)
             if ship is not None and session.eva.near_hatch(*ship):
                 self._refuse(session.board(world))
                 if session.eva is None:
                     self.sfx("hatch")
+            elif work:
+                self._frontier_work(work)
             elif survey is not None:
                 from starbound_remastered.sim.planet import planetfall
 
@@ -377,6 +385,65 @@ class SolFlightScene(Scene):
                 self.notify(refused.reason, UI["warning"])
             else:
                 self.notify("FIELD REPAIR STARTED - HOLD STEADY", UI["good"])
+
+    # The Lunar Frontier -----------------------------------------------------------------------------------------
+    def _frontier_work(self, kind: str) -> None:
+        """What the interact key started on foot (``Frontier.interact``)."""
+        if kind in ("drive", "leave"):
+            self.sfx("hatch", 0.5)
+            self.notify("ROVER: HOLD THE LOPE KEY FOR FULL SPEED" if kind == "drive" else "OFF THE ROVER",
+                        UI["text_bright"])
+        elif kind in ("work", "build"):
+            self.sfx("repair")
+        elif kind == "base":
+            self.sfx("hatch")
+            self.notify("SUIT REFILLED", UI["good"])
+            self.open_frontier("base")
+
+    def open_frontier(self, page: str = "") -> None:
+        from starbound_remastered.scenes.frontier import FrontierScene
+
+        session = self.session
+        if session.galaxy or session.system != "sol":
+            self._refuse("THE LUNAR FRONTIER IS IN SOL")
+            return
+        self.app.scenes.push(FrontierScene(self.app, self, page))
+
+    def set_course(self, site_id: str) -> str:
+        """Fly to a site of the Lunar Frontier, or to the Earth or Moon's orbit; why not, or ``""``."""
+        from starbound_remastered.content.frontier import SITES
+        from starbound_remastered.sim.sol import frontier
+
+        session = self.session
+        if site_id in SITES:
+            reason = session.engage_site(self.world, frontier.pad(site_id), SITES[site_id].name)
+        elif session.trip is not None:
+            reason = "DRIVE ENGAGED"
+        elif session.eva is not None:
+            reason = "BOARD THE SHIP FIRST"
+        else:
+            before, session.target = session.target, site_id
+            session.lift_clear()
+            reason = session.engage_warp(self.world)
+            if reason:
+                session.target = before
+        if not reason:
+            self.sfx("ui_select")
+        return reason
+
+    def _frontier_step(self, dt: float) -> None:
+        """Say what the programme has to say; after the last mission's words, the ending."""
+        frontier = self.world.frontier
+        for script in frontier.scripts:
+            self.transmissions.push(script)
+        frontier.scripts.clear()
+        self.transmissions.update(dt)
+        if frontier.finished and not frontier.ending_seen and not self.transmissions.active \
+                and self.session is not None and self.session.trip is None and self.view is not None:
+            from starbound_remastered.scenes.frontier import FrontierEndingScene
+
+            frontier.ending_seen = True
+            self.app.scenes.push(FrontierEndingScene(self.app, self))
 
     # The telescope -------------------------------------------------------------------------------------------------
     def catalogue(self):  # type: ignore[no-untyped-def]
@@ -684,9 +751,14 @@ class SolFlightScene(Scene):
         target_warp = 1.0 if trip is not None and trip.phase == "travel" else 0.3 if trip is not None and trip.phase == "spool" else 0.0
         self.warp_level += (target_warp - self.warp_level) * (1.0 - math.exp(-4.0 * dt))
         for event in events:
+            if event.text.endswith((" COMPLETE", " MATERIALS", " CR")) and " COMPLETE  +" in event.text:
+                self.sfx("fanfare", 0.8)
+            elif event.text.startswith(("NEXT: ", "HERITAGE SITE")):
+                self.sfx("chime")
             self._event(event)
             if self.session is None:
                 return
+        self._frontier_step(dt)
         self._mining_effects(session, dt)
         self._survival_effects()
         self.hull_flash = max(0.0, self.hull_flash - dt)
@@ -983,6 +1055,8 @@ class SolFlightScene(Scene):
                 from starbound_remastered.gfx import humanoid
 
                 casters += [Caster(r.model_mesh(("human", n), lambda n=n: humanoid.build_part(n)), mx) for n, mx in parts]
+                sv.moon.frontier_props(self.world, session, alpha)
+                casters += sv.moon.prop_casters(view)
                 sv.moon.shadows(view, casters)
             if session.galaxy:
                 self._galaxy_sky(r, view)  # planetfall: the home galaxy's sky (the render spaces are one)
@@ -999,6 +1073,8 @@ class SolFlightScene(Scene):
                 frame.window.adapt_range = (DISK_ADAPT_MIN_CAMERA if tel.active else DISK_ADAPT_MIN, ADAPT_MAX)
             sv.draw_points(view, plan, places, ship_pos)
             sv.draw_bodies(view, plan, places, t, ship_pos, session=session)
+            if moon is not None:
+                sv.moon.draw_frontier(session, self.time)
             sv.draw_field(self, view, places, ship_pos, t)
             if not tel.active:
                 ship_model = sv.draw_ship(self, view, q, alpha)
@@ -1020,6 +1096,8 @@ class SolFlightScene(Scene):
                 draw_telescope(frame.ui, self, view)
         else:
             self._hud.draw(frame.ui, view, alpha, top=top)
+            if top:
+                self.transmissions.draw(frame.ui)
         if self.jump_flash > 0:
             k = self.jump_flash / JUMP_FLASH
             frame.window.flash = (3.0 * k * k, 3.2 * k * k, 3.6 * k * k)

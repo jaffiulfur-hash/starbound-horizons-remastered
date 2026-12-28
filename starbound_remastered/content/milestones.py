@@ -41,4 +41,9 @@ MILESTONES: tuple[Milestone, ...] = (
     Milestone("upgrades_6", "Tinkerer", "Fit 6 upgrade tiers", "upgrades", 6, 800),
     Milestone("story_1", "The First Page", "Finish the story's first chapter", "chapters", 1, 300),
     Milestone("story_all", "The Whole Story", "Finish every chapter of the story", "all_chapters", 1, 5000, "laureate"),
+    Milestone("frontier_7", "Groundbreaker", "Found Port Selene on the Moon", "frontier", 7, 1000),
+    Milestone("frontier_all", "First Citizen", "Finish the Lunar Frontier's missions", "frontier", 13, 6000, "selene"),
+    Milestone("heritage_all", "Keeper of Footprints", "Visit every historic site on the Moon", "heritage", 8, 3000, "apollo"),
+    Milestone("modules_all", "City Planner", "Build every module of Port Selene", "modules", 9, 5000),
+    Milestone("contracts_10", "Lunar Regular", "Finish 10 Lunar Frontier contracts", "contracts", 10, 3000),
 )

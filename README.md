@@ -72,6 +72,9 @@ The whole game runs at real scale. **Title → Lunar Frontier** starts a pilot i
 today's date; from the galaxy, **G** on the galaxy map sets the course for Sol and **K** jumps.
 
 What's there:
+- **The campaign.** Thirteen missions from Earth orbit to the first town on the Moon: the Apollo sites, polar
+  ice, the far side, a rescue, and Port Selene, which you order, assemble and run. **4** opens its screen; a
+  tracker at the top right says what to do next. Contracts go on after the ending (`docs/lunar-frontier.md`).
 - **Sol.** Six-degree-of-freedom Newtonian flight with flight assist and hold modes, time warp to
   100,000×, the real Sun, planets and Moon from published ephemerides, and the Earth with its atmosphere.
 - **The Moon.** Procedural terrain you can land on and walk across: gear, radar, hover hold, vacuum dust, a

@@ -1,4 +1,71 @@
-# The Lunar Frontier Update — analysis, plan and checklist
+# The Lunar Frontier
+
+## Playing it
+
+**Title → Lunar Frontier** starts a pilot above the Earth at today's date. A pilot from an older save joins on
+the Frontier screen (**4**, in Sol).
+
+**The campaign.** Thirteen missions, one after another. The tracker at the top right names the step and what to do
+now; a gold marker shows where it is. The missions pay credits and *materials*, which modules are built from. Every
+sample gives a little material too.
+
+**Getting there.** On the Frontier screen, *Set course* or a site's name flies the ship there: by warp from far away, by
+a hop over the ground from nearby. It arrives above the site and lands itself. Course to Earth orbit lifts off by itself.
+
+**Day and night.** A lunar day is a month long. The sites page says which are in daylight; *Wait for daylight* lets the
+time pass on the ground.
+
+**On foot.** The interact key does what the prompt says: work at a marked place, drive the rover or step off it,
+assemble a module, enter the habitat (which refills the suit), or take a sample. Stand still beside the work while the
+bar fills. The rover comes with the fifth mission, waits beside the ship, and feeds the suit while you drive it.
+
+**Port Selene.** Order modules on its page, then walk to the crates and assemble them.
+
+| Module | Does |
+| --- | --- |
+| Habitat | Opens the base: refuelling, repairs, cargo sales, suits and contracts |
+| Solar Array | Powers the oxygen plant |
+| Oxygen Plant | Free fuel and air; earns credits |
+| Fusion Reactor | Powers the dome and the observatory; earns credits |
+| Beacon Mast | Contracts pay a quarter more |
+| Landing Pad | A lit, dust-free pad |
+| Greenhouse Dome | Room for twelve; earns credits |
+| Rover Garage | The rover goes half as fast again |
+| Observatory | Earns credits |
+
+Earnings gather at the base for a limited number of days; collect them there.
+
+**Losing the ship.** The tug takes it to Port Selene, or to Earth orbit before there is a base. The mission stays where it
+was.
+
+**The sites** stand at their real coordinates with the ground's real kind of rock. The terrain itself is
+generated (`docs/planetary-exploration.md`), so craters and slopes there are not the surveyed ones. The Aristarchus
+wreck, Port Selene and the characters are fiction.
+
+## How it is built
+
+| Where | What |
+| --- | --- |
+| `content/frontier.py` | The sites, modules, missions, contracts, cast and lines |
+| `sim/sol/frontier.py` | The rules: steps, work, the base, contracts, where things stand, saving |
+| `sim/sol/session.py` | Courses to a site, hops, waiting, the autoland to a point |
+| `sim/sol/eva.py` | The rover and the suit's tanks |
+| `gfx/frontiermeshes.py` | The models: landers, rover, instruments, modules |
+| `gfx/solmaps.py` | The planets' maps |
+| `scenes/frontier.py` | The Frontier screen and the ending |
+
+A save has a `frontier` entry; older saves without one load unchanged. `tests/test_frontier.py` plays the campaign
+from the first mission to the last; `tests/test_scenes_frontier.py` covers the screens.
+
+## The planets
+
+The planets, the Moon seen from far away and the larger moons are painted by code from their published features: where
+the dark regions, belts, spots, caps and rayed craters are, and their colours. They are baked into maps on the GPU as
+each comes near. No photographs are used.
+
+---
+
+# History: the 1.5.0 update — analysis, plan and checklist
 
 Status: **Phases 1 to 6 built and released as 1.5.0** (2026-12-23): version bump, Debian changelog
 entry and the three packages. **1.5.1** (the same day) fixes bugs found after the release (see

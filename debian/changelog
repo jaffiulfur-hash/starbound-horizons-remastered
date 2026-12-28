@@ -1,3 +1,11 @@
+starbound-horizons-remastered (1.15.0) unstable; urgency=medium
+
+  * The Lunar Frontier is a full game mode: thirteen missions, a base to build,
+    a rover, contracts and an ending.
+  * The Solar System's planets have their real features.
+
+ -- Jafet Egill Jafetsson <jafet@example.invalid>  Mon, 28 Dec 2026 12:00:00 +0000
+
 starbound-horizons-remastered (1.14.0) unstable; urgency=medium
 
   * A new warp drive effect, in the galaxy and in the Solar System.

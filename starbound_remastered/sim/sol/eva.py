@@ -65,7 +65,23 @@ WADE_DEPTH = 0.6  # m of water the suit wades through (``sim.planet.surface.WADE
 WADE_SLOW = 0.5  # speed share at the wading limit
 HELIUM3_CHANCE = 0.25
 YIELDS = {"mare basalt": "titanium", "highland anorthosite": "silicates", "impact breccia": "silicates",
-          "regolith": "silicates"}
+          "regolith": "silicates", "icy regolith": "water_ice"}
+
+# The rover (the Lunar Frontier): stood on, not sat in; it feeds the suit from its own tanks and battery.
+ROVER_SPEED = 9.0  # m/s (the Apollo rover's record is 5.0)
+ROVER_REVERSE = 3.0
+ROVER_ACCEL = 2.4  # m/s²
+ROVER_BRAKE = 4.5
+ROVER_TURN = math.radians(55.0)  # rad/s at speed
+ROVER_SLOPE = 27.0  # degrees it climbs
+ROVER_BOUNCE = 1.1  # m/s: the most a bump throws it up
+ROVER_RADIUS = 1.5  # m, for rocks and the ship
+ROVER_ROCK = 0.45  # m: smaller rocks go under the wheels
+ROVER_DECK = 0.62  # m: where the driver stands
+ROVER_REACH = 3.6  # m to climb on
+ROVER_O2 = 0.15  # the suit's oxygen use while driving
+#: Where the rover waits beside the ship when the pilot steps out, in the ship's body frame (FLU).
+ROVER_PARK = (-3.0, 13.0)
 
 #: The hatch: where the ladder meets the ground beside the ship, in the ship's body frame (FLU).
 HATCH = (2.0, 5.5, 0.0)
@@ -150,6 +166,15 @@ class SampleRecord:
     lon: float
 
 
+@dataclass
+class Rover:
+    """The rover outside: where it stands (body-fixed, on the ground) and which way it faces."""
+
+    pos: Vec3
+    heading: Vec3
+    top: float = ROVER_SPEED
+
+
 def _add(a: Vec3, b: Vec3) -> Vec3:
     return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
 
@@ -201,7 +226,7 @@ class SurfaceGround:
     def __init__(self, body: Body, cache: terrain.HeightCache | None = None) -> None:
         self.body = body
         self.surface = terrain.surface_for(body.id)
-        self.cache = cache if cache is not None else terrain.HeightCache(size=3, surface=self.surface)
+        self.cache = cache if cache is not None else terrain.HeightCache(size=4, surface=self.surface)
         self._rock_cache: tuple[Vec3, list[terrain.Rock]] | None = None
 
     @property
@@ -222,9 +247,9 @@ class SurfaceGround:
         s2 = n[2] * n[2]
         return a * c / math.sqrt(c * c * (1.0 - s2) + a * a * s2)
 
-    def normal(self, d: Vec3) -> Vec3:
+    def normal(self, d: Vec3, user: str = "eva") -> Vec3:
         if self.surface is not None:
-            n = self.cache.normal(d, self.finest, "eva")
+            n = self.cache.normal(d, self.finest, user)
             return (float(n[0]), float(n[1]), float(n[2]))
         return _unit(d)
 
@@ -270,6 +295,13 @@ class Eva:
     #: On a galaxy world: the suit's integrity, its hazards and finds (``sim.planet.expedition``; saved).
     expedition: Any = field(default=None, repr=False)
     near_ship: bool = False
+    #: The suit's tanks (better suits hold more: ``content.frontier.SUITS``).
+    o2_max: float = SUIT_O2
+    power_max: float = SUIT_POWER
+    rover: Rover | None = None  # out here with the walker; under them while ``driving``
+    driving: bool = False
+    hop: float = 0.0  # m/s upwards: the rover over a bump
+    blocks: Any = field(default=(), repr=False)  # (point, radius) of what stands near (set by the session)
     saved_expedition: Any = field(default=None, repr=False)  # from a save, until the session rebuilds it
     _glow: tuple = field(default=((0.0, 0.0, 0.0), 0.0), repr=False)  # (where, the ground's glow there)
 
@@ -325,14 +357,20 @@ class Eva:
         up = self.up
         g = self.gravity
         # Turning.
+        rate = TURN_RATE
+        if self.driving:  # wheels turn the rover only while they roll
+            along = _dot(self.vel, self.heading)
+            rate = ROVER_TURN * max(-1.0, min(1.0, along / 2.0))
         if controls.turn:
-            a = controls.turn * TURN_RATE * dt
+            a = controls.turn * rate * dt
             h = self.heading
             side = _cross(up, h)  # left of the heading
             self.heading = _unit(_add(_scale(h, math.cos(a)), _scale(side, math.sin(a))))
         self.heading = _unit(_tangent(self.heading, up))
         left = _cross(up, self.heading)
-        if self.grounded:
+        if self.driving:
+            events += self._drive_step(controls, dt, up, g, ground)
+        elif self.grounded:
             events += self._ground_step(controls, dt, up, left, g, ground)
         else:
             events += self._air_step(controls, dt, up, left, g, ground)
@@ -426,6 +464,69 @@ class Eva:
             self.air_time = 0.0
         return events
 
+    def _drive_step(self, c: EvaControls, dt: float, up: Vec3, g: float, ground: SurfaceGround) -> list[EvaEvent]:
+        """The rover under the pilot: throttle, brakes, slopes and bumps. The driver's place is the rover's."""
+        rover = self.rover
+        if rover is None:
+            self.driving = False
+            return []
+        v = _dot(self.vel, self.heading)
+        top = rover.top * (1.0 if c.lope else 0.65)
+        want = c.forward * (top if c.forward > 0 else ROVER_REVERSE)
+        n = ground.normal(self.pos)
+        climb = math.degrees(math.asin(max(-1.0, min(1.0, -_dot(n, self.heading))))) * (1.0 if want >= 0 else -1.0)
+        want *= max(0.0, min(1.0, (ROVER_SLOPE - climb) / 12.0))
+        limit = (ROVER_BRAKE if abs(want) < abs(v) or want * v < 0 else ROVER_ACCEL) * dt
+        v += max(-limit, min(limit, want - v))
+        old = _len(self.pos)
+        new = _add(self.pos, _scale(self.heading, v * dt))
+        target = ground.radius(new)
+        flying = old + self.hop * dt - 0.5 * g * dt * dt
+        if flying > target + 0.015 and abs(v) > 2.0:
+            r = flying
+            self.hop -= g * dt
+        else:
+            r = target
+            self.hop = max(-ROVER_BOUNCE, min(ROVER_BOUNCE, (target - old) / dt)) if dt > 0 else 0.0
+        self.pos = _scale(_unit(new), r)
+        self.heading = _unit(_tangent(self.heading, _unit(new)))
+        self.vel = _scale(self.heading, v)
+        self.grounded = True
+        rover.pos, rover.heading = self.pos, self.heading
+        self.stride += abs(v) * dt
+        if self.stride < 0.7:
+            return []
+        self.stride = 0.0
+        left = _cross(up, self.heading)
+        side = self.next_side = -self.next_side
+        wheel = _add(self.pos, _add(_scale(self.heading, -1.1), _scale(left, -side * 0.9)))
+        return [Footstep(side=side, pos=wheel, speed=abs(v))]
+
+    def park_rover(self, ship_pos: Vec3, ship_axes: tuple[Vec3, Vec3, Vec3], top: float = ROVER_SPEED) -> None:
+        """Stand the rover beside the ship."""
+        f, left, _ = ship_axes
+        p = _add(ship_pos, _add(_scale(f, ROVER_PARK[0]), _scale(left, ROVER_PARK[1])))
+        p = _scale(_unit(p), self.surface().radius(p, "rover"))
+        self.rover = Rover(p, _unit(_tangent(f, _unit(p))), top)
+
+    @property
+    def near_rover(self) -> bool:
+        return self.rover is not None and not self.driving and self.grounded and \
+            _len(_sub(self.rover.pos, self.pos)) < ROVER_REACH
+
+    def leave_rover(self) -> None:
+        """Step off to the rover's left."""
+        if not self.driving or self.rover is None:
+            return
+        self.driving = False
+        self.vel, self.hop, self.stride = (0.0, 0.0, 0.0), 0.0, 0.0
+        left = _cross(self.up, self.heading)
+        p = _add(self.pos, _scale(left, 2.2))
+        self.pos = _scale(_unit(p), self.surface().radius(p))
+        self.prev_pos = self.pos
+        rover = self.rover
+        rover.pos = _scale(_unit(rover.pos), self.surface().radius(rover.pos))
+
     def _air_step(self, c: EvaControls, dt: float, up: Vec3, left: Vec3, g: float,
                   ground: SurfaceGround) -> list[EvaEvent]:
         events: list[EvaEvent] = []
@@ -478,11 +579,23 @@ class Eva:
     def _obstacles(self, ground: SurfaceGround, ship_pos: Vec3 | None, ship_axes) -> None:  # type: ignore[no-untyped-def]
         """Stay out of rocks and the ship's hull (pushed back to their edge, sliding along it)."""
         up = self.up
+        body = ROVER_RADIUS if self.driving else BODY_RADIUS
+        rover = self.rover
+        blocks = [*self.blocks, *([(rover.pos, 1.1)] if rover is not None and not self.driving else [])]
+        for at, radius in blocks:
+            d = _tangent(_sub(self.pos, at), up)
+            dist = _len(d)
+            if dist < radius + body and _len(_sub(self.pos, at)) < radius + body + 8.0:
+                push = _unit(d) if dist > 1e-6 else self.heading
+                self.pos = _add(self.pos, _scale(push, radius + body - dist))
+                self.vel = _sub(self.vel, _scale(push, min(0.0, _dot(self.vel, push))))
         for rock in ground.rocks(self.pos):
+            if self.driving and rock.radius < ROVER_ROCK:
+                continue
             c = _scale(rock.direction, _len(self.pos))
             d = _tangent(_sub(self.pos, c), up)
             dist = _len(d)
-            reach = rock.radius * 0.85 + BODY_RADIUS
+            reach = rock.radius * 0.85 + body
             if dist < reach and _len(_sub(self.pos, c)) < reach + rock.radius:
                 push = _unit(d) if dist > 1e-6 else _unit(_cross(up, self.heading))
                 self.pos = _add(self.pos, _scale(push, reach - dist))
@@ -491,7 +604,7 @@ class Eva:
             f, left, _ = ship_axes
             d = _tangent(_sub(self.pos, ship_pos), up)
             x, y = _dot(d, f), _dot(d, left)
-            a, b = HULL_HALF[0] + BODY_RADIUS, HULL_HALF[1] + BODY_RADIUS
+            a, b = HULL_HALF[0] + body, HULL_HALF[1] + body
             k = (x / a) ** 2 + (y / b) ** 2
             if k < 1.0 and k > 0:
                 scale = 1.0 / math.sqrt(k)
@@ -502,11 +615,12 @@ class Eva:
 
     def _suit(self, dt: float) -> list[EvaEvent]:
         events: list[EvaEvent] = []
-        self.o2 = max(0.0, self.o2 - dt)
-        self.power = max(0.0, self.power - dt * (1.0 + (LAMP_DRAIN if self.lamp else 0.0)))
+        self.o2 = max(0.0, self.o2 - dt * (ROVER_O2 if self.driving else 1.0))
+        if not self.driving:
+            self.power = max(0.0, self.power - dt * (1.0 + (LAMP_DRAIN if self.lamp else 0.0)))
         if self.power <= 0.0:
             self.lamp = False
-        for what, share in (("oxygen", self.o2 / SUIT_O2), ("power", self.power / SUIT_POWER)):
+        for what, share in (("oxygen", self.o2 / self.o2_max), ("power", self.power / self.power_max)):
             for level, limit in (("critical", SUIT_CRITICAL), ("low", SUIT_LOW)):
                 key = (what, level)
                 if share <= limit and key not in self.alarms:
@@ -526,6 +640,8 @@ class Eva:
 
     # Actions -------------------------------------------------------------------------------------------
     def can_sample(self) -> str:
+        if self.driving:
+            return "STEP OFF THE ROVER FIRST"
         if not self.grounded:
             return "FEET ON THE GROUND FIRST"
         for site in self.sites:
@@ -539,7 +655,9 @@ class Eva:
             return [EvaEvent(reason, "warning")]
         surf = self.surface().surface
         if self.body == "moon":
-            geology = terrain.geology(self.pos)
+            from starbound_remastered.sim.sol import frontier
+
+            geology = frontier.site_geology(self.pos) or terrain.geology(self.pos)
         elif surf is not None:
             geology = surf.geology(_unit(self.pos))
         else:
@@ -550,7 +668,7 @@ class Eva:
         # Mature regolith holds solar-wind helium-3 (a hash of the place, so the same spot always does).
         h = int(terrain._hash(np.array([int(self.pos[0] // 3)]), np.array([int(self.pos[1] // 3)]),
                               np.array([int(self.pos[2] // 3)]), terrain.SEED + 77)[0] & np.uint64(0xFFFF))
-        if self.body == "moon" and geology != "impact breccia" and h / 65536.0 < HELIUM3_CHANCE:
+        if self.body == "moon" and geology not in ("impact breccia", "icy regolith") and h / 65536.0 < HELIUM3_CHANCE:
             resource = "helium3"
         lat, lon = lat_lon(self.pos)
         self.samples.append(SampleRecord(geology, resource, lat, lon))
@@ -587,6 +705,9 @@ class Eva:
             "sites": [list(p) for p in self.sites],
             "stride": self.stride, "next_side": self.next_side,
             "expedition": None if self.expedition is None else self.expedition.to_dict(),
+            "tanks": [self.o2_max, self.power_max],
+            "rover": None if self.rover is None else [list(self.rover.pos), list(self.rover.heading), self.rover.top],
+            "driving": self.driving,
             "alarms": sorted([what, level] for what, level in self.alarms),
         }
 
@@ -601,9 +722,12 @@ class Eva:
         body = str(data["body"])
         if body not in BY_ID:
             raise ValueError(f"EVA on an unknown body {body!r}")
+        tanks = [max(full, min(4.0 * full, float(v))) for v, full in
+                 zip(data.get("tanks", (SUIT_O2, SUIT_POWER)), (SUIT_O2, SUIT_POWER), strict=True)]
         eva = Eva(body, vec(data["pos"]), _unit(vec(data["heading"])), vel=vec(data.get("vel", (0, 0, 0))),
-                  grounded=bool(data.get("grounded", True)), o2=max(0.0, min(SUIT_O2, float(data.get("o2", SUIT_O2)))),
-                  power=max(0.0, min(SUIT_POWER, float(data.get("power", SUIT_POWER)))),
+                  grounded=bool(data.get("grounded", True)), o2=max(0.0, min(tanks[0], float(data.get("o2", SUIT_O2)))),
+                  power=max(0.0, min(tanks[1], float(data.get("power", SUIT_POWER)))),
+                  o2_max=tanks[0], power_max=tanks[1],
                   lamp=bool(data.get("lamp", False)), elapsed=float(data.get("elapsed", 0.0)))
         for s in data.get("samples", []):
             eva.samples.append(SampleRecord(str(s[0]), str(s[1]), float(s[2]), float(s[3])))
@@ -619,6 +743,14 @@ class Eva:
         eva.vel = (0.0, 0.0, 0.0)
         eva.pos = _scale(_unit(eva.pos), eva.surface().radius(eva.pos))
         eva.prev_pos, eva.prev_heading = eva.pos, eva.heading
+        rover = data.get("rover")
+        if rover:
+            at = vec(rover[0])
+            eva.rover = Rover(_scale(_unit(at), eva.surface().radius(at, "rover")), _unit(vec(rover[1])),
+                              max(ROVER_SPEED, min(2.0 * ROVER_SPEED, float(rover[2]))))
+            eva.driving = bool(data.get("driving", False))
+            if eva.driving:
+                eva.rover.pos, eva.rover.heading = eva.pos, eva.heading
         return eva
 
 

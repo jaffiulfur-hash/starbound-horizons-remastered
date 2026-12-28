@@ -881,6 +881,114 @@ def stage_sol_eva_night(app) -> int:  # type: ignore[no-untyped-def]
     return 150
 
 
+def _frontier(app, site: str, mission: int, built: int = 0, spot: str = "", away: float = 30.0, bearing: float = 0.0,  # type: ignore[no-untyped-def]
+              hours: float = 0.0):
+    """The Lunar Frontier at a site by day: the ship on its pad, the pilot ``away`` metres from a spot, facing it."""
+    import math
+
+    from starbound_remastered.content.frontier import MISSIONS, MODULES
+    from starbound_remastered.sim.sol import frontier as F
+    from starbound_remastered.sim.sol.flight import Controls6
+
+    scene = _sol(app)
+    world, session = scene.world, scene.world.sol
+    f = world.frontier
+    f.join()
+    f.told, f.rover, f.mission, f.built = True, True, mission, list(MODULES)[:built]
+    f.ending_seen = mission >= len(MISSIONS)
+    pad = F.pad(site)
+    session.set_down(pad)
+    session.wait(world, F.daylight_in(session, pad) + hours * 3600.0)
+    session.step(world, Controls6(), 1 / 60)
+    session.start_eva(world)
+    eva = session.eva
+    if spot:
+        goal = F.spot_point(site, spot)
+        up = [v / math.dist(goal, (0, 0, 0)) for v in goal]
+        east = [-up[1], up[0], 0.0]
+        n = math.hypot(*east)
+        east = [v / n for v in east]
+        north = [up[1] * east[2] - up[2] * east[1], up[2] * east[0] - up[0] * east[2],
+                 up[0] * east[1] - up[1] * east[0]]
+        a = math.radians(bearing)
+        p = [goal[i] + (north[i] * math.cos(a) + east[i] * math.sin(a)) * away for i in range(3)]
+        k = eva.surface().radius(tuple(p)) / math.dist(p, (0, 0, 0))
+        eva.pos = eva.prev_pos = tuple(v * k for v in p)
+        h = [goal[i] - eva.pos[i] for i in range(3)]
+        rise = sum(a * b for a, b in zip(h, up))
+        h = [h[i] - rise * up[i] for i in range(3)]
+        n = math.hypot(*h)
+        eva.heading = eva.prev_heading = tuple(v / n for v in h)
+    scene.eva_camera.yaw, scene.eva_camera.pitch, scene.eva_camera.distance = 0.35, -0.12, 5.0
+    scene.notices.clear()
+    return scene
+
+
+def stage_sol_frontier_apollo(app) -> int:  # type: ignore[no-untyped-def]
+    """Beside the Eagle's descent stage in the Sea of Tranquillity."""
+    _frontier(app, "tranquility", 1, spot="landmark", away=14.0, bearing=200.0, hours=40.0)
+    return 12
+
+
+def stage_sol_frontier_rover(app) -> int:  # type: ignore[no-untyped-def]
+    """Driving the rover at Hadley Rille, past the ship."""
+    from starbound_remastered.sim.sol.eva import EvaControls
+
+    scene = _frontier(app, "hadley", 4, hours=40.0)
+    eva = scene.session.eva
+    eva.pos = eva.prev_pos = eva.rover.pos
+    eva.driving = eva.lamp = True
+    scene.read_eva_controls = lambda: EvaControls(forward=1.0, turn=0.15, lope=True)
+    return 60
+
+
+def stage_sol_frontier_base(app) -> int:  # type: ignore[no-untyped-def]
+    """Port Selene, every module built, from beside the habitat."""
+    _frontier(app, "selene", 13, built=9, spot="habitat", away=30.0, bearing=130.0)
+    return 12
+
+
+def stage_sol_frontier_screen(app) -> int:  # type: ignore[no-untyped-def]
+    """The Lunar Frontier screen over the flight."""
+    scene = _frontier(app, "selene", 7, built=1)
+    scene.open_frontier()
+    return 12
+
+
+def stage_sol_frontier_ending(app) -> int:  # type: ignore[no-untyped-def]
+    """The ending: the camera going round the finished town."""
+    from starbound_remastered.scenes.frontier import FrontierEndingScene
+
+    scene = _frontier(app, "selene", 13, built=9)
+    ending = FrontierEndingScene(app, scene)
+    ending.time = 2.0
+    app.scenes.push(ending)
+    return 10
+
+
+def _sol_portrait(app, body_id: str, radii: float, sun: float, lift: float) -> int:  # type: ignore[no-untyped-def]
+    from starbound_remastered.sim.sol.bodies import BY_ID
+
+    scene = _sol(app)
+    _sol_place(scene, body_id, BY_ID[body_id].radius * radii, sun, lift=lift)
+    return 30
+
+
+def stage_sol_mars(app) -> int:  # type: ignore[no-untyped-def]
+    """Mars: its dark regions, polar cap and thin air."""
+    return _sol_portrait(app, "mars", 2.2, 30.0, 12.0)
+
+
+def stage_sol_venus(app) -> int:  # type: ignore[no-untyped-def]
+    """Venus under its cloud deck."""
+    return _sol_portrait(app, "venus", 2.2, 35.0, 5.0)
+
+
+def stage_sol_neptune(app) -> int:  # type: ignore[no-untyped-def]
+    """Neptune's bands and storms."""
+    return _sol_portrait(app, "neptune", 2.4, 25.0, -10.0)
+
+
 def stage_sol_saturn(app) -> int:  # type: ignore[no-untyped-def]
     """Saturn and its rings from 700,000 km, a little above the ring plane."""
     scene = _sol(app)
@@ -1208,7 +1316,10 @@ STAGES: dict[str, Callable[[Any], int]] = {
     "sol_arrival": stage_sol_arrival, "sol_earth": stage_sol_earth, "sol_earth_disc": stage_sol_earth_disc, "sol_moon": stage_sol_moon,
     "sol_moon_disc": stage_sol_moon_disc, "sol_moon_approach": stage_sol_moon_approach,
     "sol_moon_landing": stage_sol_moon_landing, "sol_moon_landed": stage_sol_moon_landed, "sol_eva": stage_sol_eva,
-    "sol_eva_night": stage_sol_eva_night, "sol_saturn": stage_sol_saturn, "sol_jupiter": stage_sol_jupiter,
+    "sol_eva_night": stage_sol_eva_night, "sol_frontier_apollo": stage_sol_frontier_apollo,
+    "sol_frontier_rover": stage_sol_frontier_rover, "sol_frontier_base": stage_sol_frontier_base,
+    "sol_frontier_screen": stage_sol_frontier_screen, "sol_frontier_ending": stage_sol_frontier_ending,
+    "sol_mars": stage_sol_mars, "sol_venus": stage_sol_venus, "sol_neptune": stage_sol_neptune, "sol_saturn": stage_sol_saturn, "sol_jupiter": stage_sol_jupiter,
     "sol_sun": stage_sol_sun, "sol_map": stage_sol_map, "sol_alpha_cen": stage_sol_alpha_cen,
     "sol_proxima": stage_sol_proxima, "sol_cygnus": stage_sol_cygnus, "sol_gaia_bh1": stage_sol_gaia_bh1,
     "sol_vela": stage_sol_vela, "sol_betelgeuse": stage_sol_betelgeuse, "sol_arrokoth": stage_sol_arrokoth,

@@ -772,11 +772,16 @@ CHAPTERS = CHAPTERS + (
 
 
 def lines_of(script_id: str) -> tuple[Line, ...]:
-    """A script's lines: the campaign's, or a side quest's (generated from its id). KeyError if unknown."""
+    """A script's lines: the campaign's, a side quest's (generated from its id) or the Lunar Frontier's. KeyError if
+    unknown."""
     if script_id.startswith("sq."):
         from starbound_remastered.content import sidequests
 
         return sidequests.lines(script_id)
+    if script_id.startswith("lf."):
+        from starbound_remastered.content import frontier
+
+        return frontier.lines(script_id)
     return SCRIPTS[script_id]
 
 
@@ -794,6 +799,10 @@ def character(speaker_id: str) -> Character:
         from starbound_remastered.content import sidequests
 
         return sidequests.character(speaker_id)
+    if speaker_id.startswith("lf."):
+        from starbound_remastered.content import frontier
+
+        return frontier.character(speaker_id)
     return CHARACTERS[speaker_id]
 
 

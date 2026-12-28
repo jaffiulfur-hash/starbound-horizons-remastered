@@ -37,6 +37,7 @@ from starbound_remastered.core.units import AU, PARSEC, SOLAR_LUMINOSITY, SOLAR_
 from starbound_remastered.gfx import depth, mathx, meshes, shaders, solshaders
 from starbound_remastered.gfx.camera import SCALED_START, FrameView
 from starbound_remastered.gfx.renderer import NOISE3D_UNIT, Renderer, set_uniform
+from starbound_remastered.gfx.solmaps import WORLDS, SolAtlas
 from starbound_remastered.sim import astro, sky, stellar
 from starbound_remastered.sim.sol import ephemeris, geography
 from starbound_remastered.sim.sol.bodies import BY_ID, Body
@@ -58,7 +59,11 @@ EARTH_UNIT = 12
 GALAXY_UNITS = (18, 19, 20)  # a galaxy world's baked maps: albedo, gradient, clouds
 #: Night-side city lights' radiance (sunlit units).
 CITY_LIGHTS = 0.05
+#: Aurora and lightning, likewise (brighter than life: the eye's exposure is set for the sunlit side).
+AURORA = {"earth": 0.035, "jupiter": 0.006, "saturn": 0.004}
+LIGHTNING = {"earth": 0.5, "jupiter": 0.25}
 
+#: The shader's material of each body: rock, Earth, and (from their baked maps) the other planets.
 MATERIALS = {"moon": 0, "mercury": 0, "earth": 1, "venus": 2, "mars": 3, "jupiter": 4, "saturn": 4,
              "uranus": 5, "neptune": 5, "pluto": 6}
 #: Surface colour as a tint of luminance about 1 (the geometric albedo sets the level).
@@ -71,20 +76,8 @@ TINTS = {"moon": (1.04, 1.0, 0.94), "mercury": (1.06, 1.0, 0.9), "venus": (1.06,
 #: Venus is drawn from its cloud tops, which are the visible disc.
 CLOUD_TOPS = {"venus": 70_000.0}
 
-# Zonal bands, south to north: (planetographic latitude where the band starts, colour).
-BANDS = {
-    "jupiter": ((-90, (0.56, 0.52, 0.47)), (-46, (0.78, 0.72, 0.62)), (-29, (0.62, 0.52, 0.42)),
-                (-24, (0.92, 0.88, 0.80)), (-19, (0.64, 0.46, 0.33)), (-8, (0.92, 0.86, 0.74)),
-                (7, (0.62, 0.45, 0.33)), (17, (0.92, 0.88, 0.80)), (24, (0.68, 0.56, 0.45)),
-                (31, (0.86, 0.81, 0.72)), (38, (0.66, 0.6, 0.53)), (55, (0.56, 0.53, 0.5))),
-    "saturn": ((-90, (0.62, 0.6, 0.55)), (-55, (0.78, 0.71, 0.56)), (-35, (0.86, 0.78, 0.6)),
-               (-20, (0.8, 0.71, 0.53)), (-8, (0.92, 0.84, 0.66)), (8, (0.82, 0.72, 0.54)),
-               (20, (0.88, 0.8, 0.62)), (38, (0.8, 0.73, 0.58)), (60, (0.66, 0.72, 0.78))),
-    "uranus": ((-90, (0.72, 0.9, 0.93)), (-40, (0.66, 0.86, 0.9)), (-15, (0.63, 0.84, 0.88)),
-               (20, (0.65, 0.86, 0.9)), (50, (0.72, 0.9, 0.93))),
-    "neptune": ((-90, (0.32, 0.46, 0.8)), (-60, (0.36, 0.5, 0.86)), (-30, (0.3, 0.44, 0.82)),
-                (-20, (0.36, 0.52, 0.88)), (20, (0.33, 0.48, 0.85)), (50, (0.38, 0.52, 0.88))),
-}
+#: The giants' blue scattering above their clouds as the eye sees it: their own haze hides most of it.
+LIMB_HAZE = {"gas giant": 0.25, "ice giant": 0.35, "venus": 0.3}
 #: Shadows each body can receive from others (the main eclipse pairs and the giants' rings' planets).
 OCCLUDERS = {"earth": ("moon",), "moon": ("earth",)}
 
@@ -175,6 +168,7 @@ class SolView:
         self.points_vbo = ctx.buffer(reserve=len(BY_ID) * 24, dynamic=True)
         self.points_vao = ctx.vertex_array(self.points_prog, [(self.points_vbo, "3f 3f", "in_dir", "in_flux")])
         self._rings: dict[str, moderngl.Texture] = {}
+        self.maps = SolAtlas(ctx, renderer.bakery, detail(renderer.config, "texture_quality"))
         self._earth: moderngl.Texture | None = None
         self._earth_width = 0
         self._earth_job: threading.Thread | None = None
@@ -194,6 +188,8 @@ class SolView:
         self.pulsar_beams = True  # draw pulsars' (invisible) beams as a labelled overlay
 
     def release(self) -> None:
+        self.r.bakery.cancel(lambda key: isinstance(key, tuple) and key[0] == "sol")
+        self.maps.release()
         self.moon.release()
         if self.holes is not None:
             self.holes.release()
@@ -226,12 +222,18 @@ class SolView:
                     share = (outer - inner) / ((hi - lo) / n)
                     data[k, 0] = max(data[k, 0], tau / 4.0 * share)
                     data[k, 1] = max(data[k, 1], bright)
-            # Fine structure: ringlets in the denser rings (the B ring is full of them).
+            # Fine structure: ringlets at every width, strongest in the dense rings (the B ring is nothing else).
             rng = np.random.default_rng(0x5A7)
-            ripple = 1.0 + 0.25 * np.convolve(rng.standard_normal(n), np.ones(5) / 5, "same")
-            data[:, 0] *= np.clip(ripple, 0.4, 1.6).astype(np.float32)
+            x = np.arange(n) / n
+            ripple = np.zeros(n)
+            for waves, size in ((24, 0.10), (70, 0.16), (190, 0.18), (520, 0.16), (1400, 0.12)):
+                knots = rng.standard_normal(waves + 2)
+                ripple += size * np.interp(x * waves, np.arange(waves + 2), knots)
+            data[:, 0] *= np.clip(1.0 + ripple, 0.3, 1.8).astype(np.float32)
+            data[:, 1] *= np.clip(1.0 + 0.7 * ripple, 0.45, 1.5).astype(np.float32)
             tex = self.ctx.texture((n, 1), 2, data.tobytes(), dtype="f4")
-            tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            tex.build_mipmaps()
+            tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
             tex.repeat_x = tex.repeat_y = False
             self._rings[b.id] = tex
         return tex
@@ -397,6 +399,7 @@ class SolView:
         """The stars and every body with a disc, far to near (the Moon as terrain up close, when
         ``MoonView.prepare`` chose it this frame; black holes as the lensing pass, ``gfx.blackhole``)."""
         self._follow_atmosphere_setting()
+        self.maps.quality = detail(self.r.config, "texture_quality")
         self.drawn = []
         self.terrain_drawn = False
         for d in plan:
@@ -511,13 +514,15 @@ class SolView:
             "u_sun": tuple(ch * irradiance for ch in sun_color),
             "u_material": MATERIALS.get(b.material, 0), "u_albedo": b.geometric_albedo,
             "u_tint": TINTS.get(b.id, (1.0, 1.0, 1.0)), "u_time": float(t % 1.0e6),
-            "u_px": view.size[1] * 0.5 / tan, "u_seed": 2.0 if b.id == "saturn" else 1.0,
+            "u_px": view.size[1] * 0.5 / tan,
             "u_opacity": _smooth(DISC_FADE[0], DISC_FADE[1], d.radius_px), "u_surface_offset": surface_offset,
-            "u_city": CITY_LIGHTS * self.exposure,
+            "u_city": CITY_LIGHTS * self.exposure, "u_maps": 0,
+            "u_polar_light": AURORA.get(b.id, 0.0) * self.exposure ** 0.5,
+            "u_flash": LIGHTNING.get(b.id, 0.0) * self.exposure ** 0.5,
         }
         air = b.atmosphere
         if air is not None and _has_air(b):
-            uniforms.update({"u_has_air": 1, "u_air_top": (a + air.top) / a, "u_rayleigh": air.rayleigh,
+            uniforms.update({"u_has_air": 1, "u_air_top": (a + air.top) / a, "u_rayleigh": tuple(k * LIMB_HAZE.get(b.id, LIMB_HAZE.get(b.kind, 1.0)) for k in air.rayleigh),
                              "u_mie": air.mie, "u_mie_color": air.mie_color, "u_h_r": air.scale_height,
                              "u_h_m": air.mie_height, "u_mie_g": air.mie_g})
         else:
@@ -526,7 +531,8 @@ class SolView:
         if rings is not None:
             self._ring_texture(b).use(RING_UNIT)
             uniforms.update({"u_has_rings": 1, "u_ring_span": (rings.inner, rings.outer), "u_ring_tex": RING_UNIT,
-                             "u_ring_color": rings.color})
+                             "u_ring_color": rings.color,
+                             "u_ring_blur": d.dist * tan * 2.0 / view.size[1]})
         else:
             uniforms["u_has_rings"] = 0
         feats = self.feature_cache.get(b.id, [])[:solshaders.MAX_FEATURES]
@@ -541,21 +547,18 @@ class SolView:
             fb.extend([0.0] * (2 * (solshaders.MAX_FEATURES - len(feats))))
             uniforms["u_feat_a"] = fa.tobytes()
             uniforms["u_feat_b"] = fb.tobytes()
-        bands = BANDS.get(b.id)
-        if bands:
-            lat = array("f", [math.radians(x) for x, _ in bands] + [0.0] * (solshaders.MAX_BANDS - len(bands)))
-            col = array("f")
-            for _, cc in bands:
-                col.extend(cc)
-            col.extend([0.0] * (3 * (solshaders.MAX_BANDS - len(bands))))
-            uniforms.update({"u_bands": len(bands), "u_band_lat": lat.tobytes(), "u_band_col": col.tobytes()})
-        else:
-            uniforms["u_bands"] = 0
         earth = self.earth_texture() if b.id == "earth" else None
         (earth or self._blank).use(EARTH_UNIT)
         uniforms["u_earth"] = EARTH_UNIT
         if b.material in ("galaxy", "galaxy-gas"):
             uniforms.update(self._galaxy_maps(b, d))
+        elif b.id in WORLDS:
+            maps = self.maps.world(b.id, d.radius_px)
+            maps.albedo.use(GALAXY_UNITS[0])
+            maps.grad.use(GALAXY_UNITS[1])
+            self._blank.use(GALAXY_UNITS[2])
+            uniforms.update({"u_maps": 1, "u_gsize": float(maps.size), "u_gmap": GALAXY_UNITS[0],
+                             "u_ggrad": GALAXY_UNITS[1], "u_gcloud": GALAXY_UNITS[2]})
         else:
             for unit in GALAXY_UNITS:
                 self._blank.use(unit)

@@ -21,7 +21,7 @@ down to a galaxy world below 300 km), which flies with the same keys.
 | Journal / cargo / repair | J / I / R | Pause | Esc, P |
 | Autoland (planetfall; again, or any flight key, to stop) | N | Mining laser (in an asteroid field; hold) | 1, Right Ctrl |
 | Dock at a Vanecroft depot, or anchor / collect a mining rig (in a field) | 2, Return | System map: next asteroid field | B (on the map) |
-| Target the nearest asteroid field (again: the next); V then warps to its depot's side | 3 | | |
+| Target the nearest asteroid field (again: the next); V then warps to its depot's side | 3 | The Lunar Frontier: missions, sites, the base, contracts | 4 |
 
 In the galaxy's planar flight, **3** sets the course to the nearest asteroid field or Vanecroft depot (again:
 the next). A site in another system is a jump (K), then a warp (V).
@@ -53,6 +53,8 @@ first; not while landed or on foot). The telescope is set up for the Milky Way's
 | Lope (hopping run) | Left Shift |
 | Jump | Space |
 | Take a rock sample; beside a structure, survey it; at the ladder, board | E |
+| The Lunar Frontier: do what the prompt says (work, assemble, enter the habitat, drive or leave the rover) | E |
+| Drive the rover: forward / back, turn, full speed | W / S, A / D, Left Shift |
 | Board at the ladder | Y |
 | Helmet lamp | L |
 | Helmet view / suit camera | F |

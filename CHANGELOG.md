@@ -2,6 +2,32 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
+## 1.15.0 — 2026-12-28
+
+### Added
+- **The Lunar Frontier is a full game mode.** Thirteen voiced missions take a new pilot from Earth orbit to the first town
+  on the Moon: walk among the Apollo landers, find ice in a crater that never sees the Sun, raise a radio telescope on
+  the far side, answer a distress call, and build Port Selene. It has an ending, and goes on after it.
+- **Port Selene:** nine modules to order and assemble on foot. The base refuels and repairs your ship, buys your cargo,
+  sells better suits and earns credits every day.
+- **A rover** to drive, with headlights and air for your suit; a garage makes it faster.
+- **Thirteen real places on the Moon**, eight of them historic, with the old spacecraft still standing there. Set a course
+  and the ship flies there and lands itself, or hops from one site to the next.
+- **Contracts** without end: surveys, weather stations, supplies, rescues and tours.
+- **The Frontier screen** (4) with missions, sites, the base and contracts; a mission tracker and markers in flight and on
+  foot. **Wait for daylight** when a site is in the two-week lunar night.
+- Five milestones and two paints.
+
+### Changed
+- **The Solar System's planets look like themselves:** Mercury's rays, Venus's cloud deck, Mars's dark regions and polar
+  caps, Jupiter's belts and Great Red Spot, Saturn's hexagon and rings, the banded ice giants, the Moon's real seas, and
+  the larger moons and dwarf planets, with winds, aurora and lightning.
+- A ship lost on the Lunar Frontier is towed to Port Selene or Earth orbit, not out of the Solar System.
+
+### Fixed
+- **The autoland could dive into the ground** when it was started from rest a few kilometres up. It now slows down in time.
+- The key hints on a spacewalk ran out of their panel.
+
 ## 1.14.0 — 2026-12-27
 
 ### Changed

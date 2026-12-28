@@ -29,5 +29,7 @@ PAINTS: dict[str, Paint] = {p.id: p for p in (
     Paint("prospector", "Prospector", (236, 168, 28), (58, 60, 66), (28, 28, 32)),
     Paint("midnight", "Midnight", (24, 26, 34), (48, 52, 64), (200, 40, 48)),
     Paint("aurora", "Aurora", (70, 40, 110), (110, 96, 150), (60, 230, 190)),
+    Paint("selene", "Selene Grey", (138, 140, 146), (226, 226, 222), (255, 196, 84)),
+    Paint("apollo", "Apollo Gold", (206, 150, 60), (40, 40, 44), (236, 236, 232)),
     Paint("laureate", "Laureate Gold", (212, 160, 60), (240, 232, 214), (60, 30, 90)),
 )}

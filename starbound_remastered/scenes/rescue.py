@@ -60,9 +60,12 @@ class RescueScene(Scene):
             lost = world.rescue()
             units = sum(lost.values())
             station = world.home_station
-            where = station.name.upper() if station is not None else "HOME"
+            where = world.towed_to or (station.name.upper() if station is not None else "HOME")
             self.gameplay.notify(f"TOWED TO {where}" + (f" - {units} UNITS OF CARGO LOST" if units else ""),
                                  UI["warning"])
+            sol_camera = getattr(self.gameplay.camera, "snap_to", None) if world.sol is not None else None
+            if sol_camera is not None:
+                sol_camera()
             snap = getattr(self.gameplay, "snap_camera", None)  # the galaxy's chase camera (Sol has its own)
             if snap is not None:
                 snap()

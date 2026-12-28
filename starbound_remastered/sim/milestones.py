@@ -43,6 +43,10 @@ MEASURES: dict[str, Callable[[Any], int]] = {
     "upgrades": lambda w: sum(w.upgrades.tiers.values()),
     "chapters": lambda w: len(set(w.story.completed)),
     "all_chapters": _all_chapters,
+    "frontier": lambda w: w.frontier.mission,
+    "heritage": lambda w: len(w.frontier.visited),
+    "modules": lambda w: len(w.frontier.built),
+    "contracts": lambda w: w.frontier.contracts_done,
 }
 
 
