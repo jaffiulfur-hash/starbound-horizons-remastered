@@ -116,6 +116,7 @@ class TitleScene(MenuScene):
         seed = self.app.start_seed if self.app.start_seed is not None else random.SystemRandom().getrandbits(31)
         world = SpaceWorld(seed=seed)
         world.enter_sol()
+        world.frontier.join()
         scene = SolFlightScene(self.app, world)
         scene.notify("SOL, MILKY WAY - EARTH AHEAD", UI["highlight"])
         scene.notify(world.sol.date, UI["text"])

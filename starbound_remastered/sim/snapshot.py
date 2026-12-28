@@ -15,6 +15,7 @@ player has changed. The ``"world"`` dictionary has these keys:
 * ``diplomacy``: reputation, contacts, comprehension, recent greetings, ore taken
 * ``journal`` and ``navigation``: their own dictionary forms (SH-016, SH-017)
 * ``milestones``: the goals reached, hostiles destroyed and the ship's paint (optional)
+* ``frontier``: the Lunar Frontier's campaign and base (optional; none before 1.15.0 or for a pilot who hasn't joined)
 * ``markets``: every market the player has visited, with stock levels
 * ``sol``: the flight in the real Solar System when the ship is there (``SolSession.to_dict``: TT time,
   heliocentric position and velocity, orientation, spin, flight computer, target, landing), ``sol_offset``
@@ -50,6 +51,7 @@ from starbound_remastered.sim.economy import MarketEntry, StationMarket
 from starbound_remastered.sim.frames import FloatingOrigin, GalacticPosition
 from starbound_remastered.sim.journal import Journal
 from starbound_remastered.sim.milestones import MilestoneLog
+from starbound_remastered.sim.sol.frontier import Frontier
 from starbound_remastered.sim.missions import Mission, MissionLog
 from starbound_remastered.sim.navigation import Navigation
 from starbound_remastered.sim.sidequests import SideQuestLog
@@ -133,6 +135,7 @@ def capture_world(world) -> dict[str, Any]:  # type: ignore[no-untyped-def]
         "sidequests": world.sidequests.to_dict(),
         "rigs": world.rigs.to_dict(),
         "milestones": world.milestones.to_dict(),
+        "frontier": world.frontier.to_dict(),
         "markets": [{"station": m.station_id, "seed": m.seed, "kind": m.kind.id, "position": _vec(m.position),
                      "entries": {i: [e.stock, e.updated] for i, e in m.entries.items()}}
                     for m in world.economy.markets.values()],
@@ -247,6 +250,7 @@ def restore_world(data: dict[str, Any]):  # type: ignore[no-untyped-def]
         world.sidequests = SideQuestLog.from_dict(data.get("sidequests"))
         world.rigs = RigLog.from_dict(data.get("rigs"))  # older saves: none
         world.milestones = MilestoneLog.from_dict(data.get("milestones"))
+        world.frontier = Frontier.from_dict(data.get("frontier"))
 
         world.economy.markets.clear()
         for raw in data["markets"]:

@@ -4,7 +4,7 @@ Three phases, by the ship's speed over the ground and its height above it:
 
 * **brake** - the main engine steers the velocity over the turning ground towards straight down at the
   speed of a stopping profile ``v(h) = V_FLOOR + sqrt(2 a (h - FLOOR_AT))`` (``a`` a share of what the
-  engine gives against gravity), with gravity cancelled: high up that kills the orbital speed, then the
+  engine gives against gravity; never less than ``TURN_SECONDS`` from the ground), with gravity cancelled: high up that kills the orbital speed, then the
   ship falls and is braked again as the ground comes up, arriving slow a few hundred metres up;
 * **hover** - below ``HOVER_FROM`` and slow: level, on the hover hold's RCS controller, the descent rate
   shrinking with height to ``TOUCH_RATE``, the gear down;
@@ -28,6 +28,7 @@ V_FLOOR = 6.0  # m/s: the profile's speed at ``FLOOR_AT``
 FLOOR_AT = 150.0  # m above the ground
 GAIN = 1.0  # 1/s
 GUARD_FROM = 0.6  # of the engine: the stopping guard steps in once stopping takes this much: how fast the velocity error is closed
+TURN_SECONDS = 18.0  # s: the profile leaves at least this long to the ground at any height
 COAST_BELOW = 0.4  # m/s²: commands under this leave the engine off
 HOVER_FROM = 450.0  # m above the ground
 HOVER_SPEED = 22.0  # m/s: slow enough to hand to the hover
@@ -76,7 +77,9 @@ def feasible(gravity: float, perf) -> str:  # type: ignore[no-untyped-def]
 
 def stopping_speed(height: float, gravity: float, main: float) -> float:
     a = max(0.5, BRAKE_SHARE * (main - gravity))
-    return math.sqrt(2.0 * a * max(0.0, height - FLOOR_AT)) + V_FLOOR
+    above = max(0.0, height - FLOOR_AT)
+    # Low down the ship needs time to turn round for the braking burn: from a few kilometres up it dived too fast.
+    return min(math.sqrt(2.0 * a * above), above / TURN_SECONDS) + V_FLOOR
 
 
 def phase_for(height: float, speed: float, standing: bool) -> str:
@@ -97,7 +100,7 @@ def controls(q, up: Vec3, vel_rel: Vec3, height: float, gravity: float, perf, st
         return phase, None, None, Controls6()
     if phase == "hover":
         aim, up_aim = landing.level_aim(q, up)
-        rate = -min(landing.HOVER_RATE * 4.0, max(TOUCH_RATE, height * 0.06))
+        rate = -min(landing.HOVER_RATE * 4.0, max(TOUCH_RATE, height * 0.09))
         strafe = landing.hover_strafe(q, up, vel_rel, gravity, perf.rcs, rate / landing.HOVER_RATE, (0.0, 0.0), 0.0)
         return phase, aim, up_aim, Controls6(strafe=strafe)
     # Brake: the acceleration that closes on the profile's velocity (straight down), gravity cancelled.

@@ -111,6 +111,7 @@ class SolHud:
         if session.eva is not None:
             self._eva_markers(c, view, session, alpha)
             self._eva(c, session)
+            self._frontier(c, view, session, alpha)
             self._where(c, session)
             self._centre(c, session)
             return
@@ -120,6 +121,7 @@ class SolHud:
         self._where(c, session)
         self._modes(c, session)
         self._landing(c, session)
+        self._frontier(c, view, session, alpha)
         self._centre(c, session)
 
     # Scene markers ----------------------------------------------------------------------------------------------
@@ -446,7 +448,7 @@ class SolHud:
         if session.landed is not None:
             cap = c.key_cap(key_for(self.scene.app, "eva"), (x + c.px(90), rect.bottom - c.px(26)), 11)
             c.text("GO OUTSIDE", (cap.right + c.px(5), rect.bottom - c.px(24)), 11, UI["text_dim"], "condensed")
-        elif session.galaxy:
+        else:
             cap = c.key_cap(key_for(self.scene.app, "autoland"), (x + c.px(90), rect.bottom - c.px(26)), 11)
             c.text("AUTOLAND OFF" if session.autoland else "AUTOLAND", (cap.right + c.px(5), rect.bottom - c.px(24)),
                    11, UI["text_dim"], "condensed")
@@ -471,7 +473,7 @@ class SolHud:
             c.text(f"SHIP {dist:,.0f} m", (ex, ey - c.px(22)), 12, UI["accent"], "medium", align="center", shadow=True)
 
     def _eva(self, c: Canvas, session: Any) -> None:
-        from starbound_remastered.sim.sol.eva import SUIT_O2, SUIT_POWER, place_name
+        from starbound_remastered.sim.sol.eva import place_name
 
         eva = session.eva
         m = c.px(28)
@@ -481,10 +483,10 @@ class SolHud:
         self._blocks.append(rect)
         x, y = rect.x + c.px(22), rect.y + c.px(16)
         right = rect.right - c.px(22)
-        c.text("EXTRAVEHICULAR", (x, y), 14, UI["accent"], "bold")
+        c.text("ROVER" if eva.driving else "EXTRAVEHICULAR", (x, y), 14, UI["accent"], "bold")
         c.text(f"{eva.speed:.1f} m/s", (right, y), 14, UI["text"], "medium", align="right")
         blink = int(self.scene.time * 4) % 2 == 0
-        rows = (("O₂", eva.o2 / SUIT_O2, eva.o2, PALETTE["ice"]), ("BATTERY", eva.power / SUIT_POWER, eva.power,
+        rows = (("O₂", eva.o2 / eva.o2_max, eva.o2, PALETTE["ice"]), ("BATTERY", eva.power / eva.power_max, eva.power,
                                                                  PALETTE["lime"]))
         for i, (label, share, seconds, colour) in enumerate(rows):
             yy = y + c.px(30) + i * c.px(26)
@@ -515,8 +517,10 @@ class SolHud:
         site = exp.site_in_reach(eva.pos) if exp is not None and not near else None
         if exp is not None:
             self._expedition(c, rect, exp, eva, blink)
-        hints = [("thrust", "WALK"), ("rotate_left", "TURN"), ("sprint", "LOPE"), ("leap", "JUMP"),
-                 ("interact", "BOARD" if near else "SURVEY" if site is not None else "SAMPLE"), ("flashlight", "LAMP"),
+        kind, prompt = self.scene.world.frontier.prompt(session) if not near else ("", "")
+        hints = [("thrust", "DRIVE" if eva.driving else "WALK"), ("rotate_left", "TURN"),
+                 ("sprint", "FAST" if eva.driving else "LOPE"), ("leap", "JUMP"),
+                 ("interact", "BOARD" if near else "STEP OFF" if kind == "leave" else "USE" if kind else "SURVEY" if site is not None else "SAMPLE"), ("flashlight", "LAMP"),
                  ("camera_view", "VIEW")]
         hx = rect.x + c.px(4)
         hy = rect.bottom - c.px(30)
@@ -524,9 +528,107 @@ class SolHud:
             cap = c.key_cap(key_for(app, action), (hx + c.px(16), hy), 11)
             t = c.text(label, (cap.right + c.px(4), hy + c.px(2)), 11, UI["text_dim"], "condensed")
             hx = t.right - c.px(8)
+        if eva.driving:
+            c.text("IT FEEDS YOUR SUIT", (right, y + c.px(18)), 10, UI["text_dim"], "condensed", align="right")
+        self._frontier_prompt(c, kind, prompt)
         if near:
             c.text("AT THE LADDER - BOARD THE SHIP", (c.width // 2, c.height // 2 + c.px(120)), 16, UI["good"],
                    "display", align="center", shadow=True)
+
+    # The Lunar Frontier -------------------------------------------------------------------------------------------
+    def _frontier_prompt(self, c: Canvas, kind: str, prompt: str) -> None:
+        """What the interact key does here, or how far the work under way is."""
+        work = self.scene.world.frontier.work
+        mid, y = c.width // 2, c.height // 2 + c.px(120)
+        if work is not None:
+            c.text("WORKING", (mid, y), 16, PALETTE["gold"], "display", align="center", shadow=True)
+            c.bar(pygame.Rect(mid - c.px(120), y + c.px(24), c.px(240), c.px(6)), 1.0 - work.left / work.total,
+                  PALETTE["gold"])
+        elif kind and prompt and kind != "leave":
+            w = c.text_size(prompt, 16, "display")[0]
+            cap = c.key_cap(key_for(self.scene.app, "interact"), (mid - w // 2 - c.px(14), y + c.px(1)), 13)
+            c.text(prompt, (cap.right + c.px(8), y), 16, PALETTE["gold"], "display", shadow=True)
+
+    def _frontier(self, c: Canvas, view: FrameView, session: Any, alpha: float) -> None:
+        """The mission tracker at the top right, and the marker of where its step is."""
+        frontier = self.scene.world.frontier
+        step = frontier.current_step
+        if session.system != "sol" or session.galaxy or not frontier.active:
+            return
+        app = self.scene.app
+        m, w = c.px(28), c.px(380)
+        mission = frontier.current
+        if mission is None:
+            text = "PORT SELENE IS YOURS - CONTRACTS ON THE FRONTIER SCREEN"
+            cap = c.key_cap(key_for(app, "frontier"), (c.width - m - c.px(10), m), 12)
+            c.text(text, (cap.x - c.px(10), m), 13, UI["text_dim"], "condensed", align="right", shadow=True)
+            return
+        gold = PALETTE["gold"]
+        lines = c.wrap(step.text, w - c.px(44), 17)
+        h = c.px(78) + len(lines) * c.px(22)
+        rect = pygame.Rect(c.width - m - w, m, w, h)
+        c.panel(rect, alpha=165, accent=gold)
+        self._blocks.append(rect)
+        x, y, right = rect.x + c.px(20), rect.y + c.px(12), rect.right - c.px(20)
+        kind = "CONTRACT" if frontier.contract else f"MISSION {frontier.mission + 1}"
+        c.text(f"{kind} · {mission.name.upper()}", (x, y), 13, gold, "bold", max_width=w - c.px(80))
+        c.key_cap(key_for(app, "frontier"), (right - c.px(8), y), 11)
+        for i, line in enumerate(lines):
+            c.text(line, (x, y + c.px(22) + i * c.px(22)), 17, UI["text_bright"], "medium")
+        yy = y + c.px(26) + len(lines) * c.px(22)
+        c.text(frontier.hint(session), (x, yy), 12, UI["accent"], "condensed")
+        point = self._frontier_marker(c, view, session, alpha, step)
+        need = step.amount
+        status = point
+        if need and step.kind in ("sample", "drive", "orbit"):
+            unit = {"sample": "", "drive": " M", "orbit": " S"}[step.kind]
+            status = f"{int(frontier.progress)} / {need:g}{unit}"
+        c.text(status, (right, yy), 13, UI["text"], "medium", align="right")
+
+    def _frontier_marker(self, c: Canvas, view: FrameView, session: Any, alpha: float, step: Any) -> str:
+        """Mark the step's place on the Moon; returns the distance to it."""
+        from starbound_remastered.content.frontier import SITES
+        from starbound_remastered.sim.sol import ephemeris
+        from starbound_remastered.sim.sol import frontier as F
+
+        site, spot = self.scene.world.frontier.goal()
+        if not site or session.trip is not None or "moon" not in session.snapshot.bodies:
+            return ""
+        t, ship_pos, _, places = session.render_state(alpha)
+        moon = places["moon"][0]
+        axes = ephemeris.orientation(BY_ID["moon"], t)
+        rel = tuple(ship_pos[i] - moon[i] for i in range(3))
+        here = session.eva.pos if session.eva is not None and session.eva.body == "moon" else \
+            ephemeris.to_body(axes, rel)
+        centre = tuple(v * BY_ID["moon"].radius for v in F.direction(SITES[site].lat, SITES[site].lon))
+        far = math.dist(here, centre)
+        if far > 5.0e6:
+            return ""
+        # Its ground is worked out only from near by; from afar the site's coordinates do.
+        near = far < 6.0e3
+        if near:
+            at = F.spot_point(site, spot) if spot else F.ground_of(site)
+            label = F.spot_label(site, spot[7:] if spot.startswith("module:") else spot) if spot else SITES[site].name
+        else:
+            at, label = centre, SITES[site].name
+        dist = math.dist(here, at)
+        if near and not spot and dist < 60.0:
+            return ""
+        up = tuple(v / BY_ID["moon"].radius for v in at)
+        head = tuple(at[i] + up[i] * (3.0 if near else 0.0) for i in range(3))
+        out = ephemeris.from_body(axes, head)
+        p = _r(tuple(out[i] - rel[i] for i in range(3)))
+        d = (p[0] - view.eye[0], p[1] - view.eye[1], p[2] - view.eye[2])
+        sx, sy, front = self._screen(view, d)
+        text = f"{label.upper()} · {length(dist)}"
+        gold = PALETTE["gold"]
+        edge = c.px(50)
+        if front and edge < sx < c.width - edge and edge < sy < c.height - edge:
+            c.diamond((sx, sy), c.px(8), gold, width=max(1, c.px(2)))
+            c.text(text, (sx, sy - c.px(30)), 13, gold, "medium", align="center", shadow=True)
+        else:
+            self._edge_arrow(c, sx, sy, text, gold)
+        return length(dist)
 
     def _expedition(self, c: Canvas, below: pygame.Rect, exp: Any, eva: Any, blink: bool) -> None:
         """A world's on-foot panel (``sim.planet.expedition``): the suit's integrity, what the walker carries,
@@ -725,7 +827,8 @@ class SolHud:
         if trip is not None:
             if trip.phase == "travel":
                 share = trip.progress
-                label = f"WARP TO {BY_ID[trip.target].name.upper()} · {duration(max(0.0, trip.duration - trip.timer))}"
+                name = trip.label or BY_ID[trip.target].name
+                label = f"{'HOP' if trip.hop else 'WARP'} TO {name.upper()} · {duration(max(0.0, trip.duration - trip.timer))}"
             elif trip.phase == "spool":
                 share = min(1.0, trip.timer / SPOOL_SECONDS)
                 label = "WARP DRIVE SPOOLING"

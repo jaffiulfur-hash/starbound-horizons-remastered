@@ -14,7 +14,7 @@ import numpy as np
 
 from starbound_remastered.gfx import humanoid, mathx
 from starbound_remastered.gfx.camera import FrameView, depth_far
-from starbound_remastered.sim.sol.eva import EYE, Eva
+from starbound_remastered.sim.sol.eva import EYE, ROVER_DECK, Eva
 
 UNIT = 0.3  # m per explorer unit
 SCALE = 1.5  # explorer units per pose unit (6 units, 1.8 m, tall)
@@ -40,7 +40,7 @@ class AstronautView:
         p = np.asarray(eva.pos, dtype=np.float64)
         up = p / np.linalg.norm(p)
         east, up, south = tangent_frame(up)
-        v = np.asarray(eva.vel, dtype=np.float64)
+        v = np.asarray(eva.vel, dtype=np.float64) * (0.0 if eva.driving else 1.0)  # stood on the rover's deck
         h = np.asarray(eva.heading, dtype=np.float64)
         vel = (float(v @ east) / UNIT, float(v @ south) / UNIT)
         if not eva.grounded:
@@ -49,7 +49,7 @@ class AstronautView:
         vh = float(v @ up) / UNIT
         ground = eva.surface()
         n = np.asarray(ground.normal(eva.pos), dtype=np.float64)
-        grade = -float(n @ h) / max(float(n @ up), 0.2)
+        grade = 0.0 if eva.driving else -float(n @ h) / max(float(n @ up), 0.2)
         self.footfalls = self.animator.update(dt, vel, facing, eva.grounded, vh, 0.0, eva.gravity / 9.80665, grade)
         return self.footfalls
 
@@ -63,10 +63,14 @@ class AstronautView:
         p = np.asarray(pos, dtype=np.float64)
         r0 = float(np.linalg.norm(p))
         up = p / r0
+        if eva.driving:
+            p = p + up * ROVER_DECK
         east, up, south = tangent_frame(up)
         ground = eva.surface()
 
         def height_at(wx: float, wy: float) -> float:
+            if eva.driving:
+                return 0.0
             q = p + east * (wx * UNIT) + south * (wy * UNIT)
             return (ground.radius((float(q[0]), float(q[1]), float(q[2]))) - r0) / UNIT
 
@@ -119,17 +123,18 @@ class EvaCamera:
             self._smooth_heading = s / max(np.linalg.norm(s), 1e-9)
         f = self._smooth_heading
         left = np.cross(up, f)
+        lift, back = (ROVER_DECK, 1.7) if eva.driving else (0.0, 1.0)
         cy, sy = math.cos(self.yaw), math.sin(self.yaw)
         look = f * cy + left * sy
         cp, sp = math.cos(self.pitch), math.sin(self.pitch)
         if self.helmet:
-            eye_b = p + up * EYE + f * 0.12
+            eye_b = p + up * (EYE + lift) + f * 0.12
             direction = look * cp + up * sp
             target_b = eye_b + direction
         else:
-            target_b = p + up * 1.3
+            target_b = p + up * (1.3 + lift)
             direction = look * cp + up * sp
-            eye_b = target_b - direction * self.distance
+            eye_b = target_b - direction * self.distance * back
             ground = eva.surface()
             r_ground = ground.radius((float(eye_b[0]), float(eye_b[1]), float(eye_b[2])), "eva_camera")
             r_eye = float(np.linalg.norm(eye_b))

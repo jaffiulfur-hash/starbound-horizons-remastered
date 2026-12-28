@@ -63,6 +63,7 @@ from starbound_remastered.sim.navigation import (
     sector_coords_of,
 )
 from starbound_remastered.sim.milestones import MilestoneLog
+from starbound_remastered.sim.sol.frontier import Frontier
 from starbound_remastered.sim.missions import (
     CHART_RANGE,
     COURIER_ITEM,
@@ -375,6 +376,10 @@ class SpaceWorld:
     rigs: RigLog = field(default_factory=RigLog)
     #: Long-term goals reached, and the ship's paint (``sim.milestones``): saved.
     milestones: MilestoneLog = field(default_factory=MilestoneLog)
+    #: The Lunar Frontier's campaign and base (``sim.sol.frontier``): saved.
+    frontier: Frontier = field(default_factory=Frontier)
+    #: Where the last rescue took the ship.
+    towed_to: str = ""
     _story_kills: list = field(default_factory=list, repr=False)
     story_running: bool = True  # False in multiplayer (never saved)
     #: The floating origin of local coordinates, and the shifts applied since the scenes last looked
@@ -976,6 +981,11 @@ class SpaceWorld:
                                     f"{geology.upper()} SAMPLE", place, "SOL · MILKY WAY", self.elapsed,
                                     SOL_SAMPLE_VALUE))
 
+    def record_heritage(self, name: str, text: str) -> None:
+        """A historic spacecraft on the Moon, walked up to."""
+        self._discover(JournalEntry(f"sol:heritage:{name.lower()}", "poi", name.upper(), text, "THE MOON · SOL",
+                                    self.elapsed, SOL_LANDING_VALUE))
+
     def record_sol_system(self, system_name: str, distance_ly: float) -> None:
         """The first arrival in a star system of the Milky Way by the interstellar drive."""
         self._discover(JournalEntry(f"sol:system:{system_name.lower()}", "world", f"ARRIVED: {system_name.upper()}",
@@ -1447,7 +1457,12 @@ class SpaceWorld:
         """Tow the ship back beside the home station. All resources in the hold are lost (the tug's fee
         and salvage); equipment, spare parts included, is kept. Returns what was lost."""
         cargo = self.ship.cargo
-        if self.sol is not None:
+        self.towed_to = ""
+        stays = self.sol is not None and self.frontier.active and self.planetfall is None \
+            and self.sol.system == "sol"  # type: ignore[attr-defined]
+        if stays:
+            self._tow_in_sol()  # the Lunar Frontier's own tug
+        elif self.sol is not None:
             self.leave_sol()  # the tug brings the ship home across the intergalactic gap too
         lost = {i: n for i, n in cargo.items.items() if i in RESOURCES}
         for item_id in lost:
@@ -1457,6 +1472,8 @@ class SpaceWorld:
         self.bolts.clear()
         self.combat.clear()
         self.jump_charge, self.jump_leg = None, None
+        if stays:
+            return lost
         if self.home is not None:
             start = self.start_position()
             self.ship.pos.update(start)
@@ -1467,6 +1484,24 @@ class SpaceWorld:
         self.streamer.set_focus(self.current_sector)
         self.mining_target = None
         return lost
+
+    def _tow_in_sol(self) -> None:
+        """The programme's tug: to Port Selene once it has a habitat, else to the Earth. The mission stays."""
+        from starbound_remastered.sim.sol import frontier
+        from starbound_remastered.sim.sol.session import SolSession
+
+        sol = self.sol
+        history = sol.history()  # type: ignore[attr-defined]
+        new = SolSession.arriving(sol.t)  # type: ignore[attr-defined]
+        new.restore_history(history)
+        self.sol = new
+        self.towed_to = "EARTH ORBIT"
+        if "habitat" in self.frontier.built:
+            new.set_down(frontier.pad(frontier.BASE))
+            new.target = "earth"
+            self.towed_to = "PORT SELENE"
+        self.frontier.work = None
+        self.frontier.script("lf.tow")
 
     def _collide(self) -> list[CollisionEvent]:
         """Collisions along this step's path. With no speed limit the ship can cover many times its own size in

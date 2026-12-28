@@ -103,6 +103,7 @@ REBINDABLE_ACTIONS: tuple[str, ...] = (
     "autoland",
     "sol_mine",
     "sol_dock",
+    "frontier",
     "mining_site",
 )
 
@@ -117,7 +118,7 @@ FLIGHT_ONLY_ACTIONS: tuple[str, ...] = ("brake", "mine", "fire", "evade", "hail"
 SOL_ACTIONS: tuple[str, ...] = ("pitch_up", "pitch_down", "roll_left", "roll_right", "strafe_up", "strafe_down",
                                 "strafe_left", "strafe_right", "time_warp_up", "time_warp_down", "target_next",
                                 "hold_mode", "camera_view", "landing_gear", "eva", "telescope", "autoland",
-                                "sol_mine", "sol_dock")
+                                "sol_mine", "sol_dock", "frontier")
 NOT_IN_SOL: tuple[str, ...] = ("mine", "fire", "evade", "hail", "cruise", "scanner", "chat", "interact", "story_jump")
 
 
@@ -177,6 +178,7 @@ ACTION_LABELS: dict[str, str] = {
     "telescope": "Sol: telescope",
     "autoland": "Six-axis flight: autoland",
     "sol_mine": "Six-axis flight: mining laser",
+    "frontier": "Lunar Frontier: missions, sites and the base",
     "sol_dock": "Six-axis flight: dock at a depot / anchor or collect a mining rig",
     "mining_site": "Course to the nearest mining site (press again for the next)",
     "ui_up": "Menu up",
@@ -235,6 +237,7 @@ DEFAULT_BINDINGS: dict[str, list[str]] = {
     "autoland": ["n"],
     "sol_mine": ["1", "right ctrl"],
     "sol_dock": ["2", "return"],
+    "frontier": ["4"],
     "mining_site": ["3"],
     "ui_up": ["up", "w"],
     "ui_down": ["down", "s"],

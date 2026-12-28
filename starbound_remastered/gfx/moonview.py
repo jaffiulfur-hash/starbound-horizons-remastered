@@ -49,6 +49,14 @@ LAVA_RADIANCE = 0.03
 FEATURE_RANGE = 900.0  # m: deposits, structures and vents looked up within this of the eye
 DEPOSIT_DRAW = 300.0  # m: a deposit's crystals (under half a metre) drawn within this; past it they are specks
 FEATURE_ALTITUDE = 3000.0  # m: and only this low
+PROP_RANGE = 9000.0  # m: the Lunar Frontier's props looked up within this of the eye
+PROP_ALTITUDE = 6000.0  # m: and only this low
+#: The rover's headlights, and the flood light over the base's habitat: intensity, cone (outer, inner, degrees).
+HEADLIGHT = 0.05
+HEADLIGHT_CONE = (34.0, 14.0)
+FLOOD_LIGHT = 1.6
+FLOOD_CONE = (74.0, 40.0)
+FLOOD_HEIGHT = 16.0  # m
 STRUCTURE_TILE = 4.0  # m per footprint tile of a structure (``content.structures``)
 
 
@@ -82,6 +90,8 @@ class MoonView:
         self.frame: MoonFrame | None = None
         self._eva_pose: tuple | None = None
         self.body = "moon"  # the body whose terrain is kept (the nearest with one)
+        self._props: list = []  # this frame's Lunar Frontier props (``frontier_props``)
+        self._props_at: tuple | None = None  # when and where they were looked up, and what stood there
         # Where the features were looked up, then (``_look_up_features``): items, kinds, ground points, axes, reach.
         self._features: tuple = (None, (), None, None, None, None)
 
@@ -179,19 +189,8 @@ class MoonView:
         light = {"sun_dir": sun_dir, "sun": tuple(c * irr for c in sun_rgb),
                  "earth_dir": _r(to_e / d_e), "earth": tuple(c * e_irr * k for c, k in zip(sun_rgb, EARTH_TINT)),
                  "albedo": b.geometric_albedo, "tint": (1.04, 1.0, 0.94)}
-        lamps: list[Lamp] = []
-        if session.gear_level > 0.3:
-            outer, inner = (math.cos(math.radians(a)) for a in LANDING_CONE)
-            col = tuple(c * LANDING_LIGHT * e_1au * exposure for c in (1.0, 0.94, 0.84))
-            for p, d in LANDING_LIGHTS:
-                lamps.append(Lamp(_r(qrotate(q, p)), _r(qrotate(q, mathx.normalize(d))), outer, inner, col))  # type: ignore[arg-type]
-        eva = session.eva
-        if eva is not None and eva.lamp and self._eva_pose is not None:
-            lamp_pos, heading_r, up_r = self._eva_pose
-            d = mathx.normalize(tuple(heading_r[i] * 0.93 - up_r[i] * 0.36 for i in range(3)))  # type: ignore[arg-type]
-            outer, inner = (math.cos(math.radians(a)) for a in HELMET_CONE)
-            col = tuple(c * HELMET_LAMP * e_1au * exposure for c in (1.0, 0.97, 0.9))
-            lamps.append(Lamp(lamp_pos, d, outer, inner, col))  # type: ignore[arg-type]
+        lamps = [*self._frontier_lamps(session, rot, frame_body, e_1au * exposure),
+                 *self._lamps(q, session, exposure, e_1au)]
         # What the ground under the eye throws back up onto the ship and the suit (their only light at night).
         up = _unit(eye_body)
         up_r = rot @ up
@@ -208,6 +207,28 @@ class MoonView:
                                amb)  # type: ignore[arg-type]
         return self.frame
 
+    def _frontier_lamps(self, session: Any, rot: np.ndarray, frame_body: np.ndarray, gain: float) -> list[Lamp]:
+        """The rover's headlights and the base's flood light on the ground."""
+        lamps: list[Lamp] = []
+        eva = session.eva
+
+        def lamp(p: np.ndarray, d: np.ndarray, cone: tuple[float, float], power: float) -> None:
+            at, way = rot @ (p - frame_body), rot @ _unit(d)
+            outer, inner = (math.cos(math.radians(a)) for a in cone)
+            colour = tuple(c * power * gain for c in (1.0, 0.93, 0.8))
+            lamps.append(Lamp(tuple(float(v) for v in at), tuple(float(v) for v in way), outer, inner,  # type: ignore[arg-type]
+                              colour))  # type: ignore[arg-type]
+
+        if eva is not None and eva.body == "moon" and eva.rover is not None:
+            p, h = np.asarray(eva.rover.pos), np.asarray(eva.rover.heading)
+            up = _unit(p)
+            lamp(p + up * 1.1 + h * 1.4, h * 0.95 - up * 0.22, HEADLIGHT_CONE, HEADLIGHT)
+        for kind, p, _ in self._props_at[2] if self._props_at is not None else ():
+            if kind == "habitat":
+                at = np.asarray(p)
+                lamp(at + _unit(at) * FLOOD_HEIGHT, -at, FLOOD_CONE, FLOOD_LIGHT)
+        return lamps
+
     def _lamps(self, q, session: Any, exposure: float, e_1au: float) -> list[Lamp]:  # type: ignore[no-untyped-def]
         lamps: list[Lamp] = []
         if session.gear_level > 0.3:
@@ -216,7 +237,7 @@ class MoonView:
             for p, d in LANDING_LIGHTS:
                 lamps.append(Lamp(_r(qrotate(q, p)), _r(qrotate(q, mathx.normalize(d))), outer, inner, col))  # type: ignore[arg-type]
         eva = session.eva
-        if eva is not None and eva.lamp and self._eva_pose is not None:
+        if eva is not None and eva.lamp and not eva.driving and self._eva_pose is not None:
             lamp_pos, heading_r, up_r = self._eva_pose
             d = mathx.normalize(tuple(heading_r[i] * 0.93 - up_r[i] * 0.36 for i in range(3)))  # type: ignore[arg-type]
             outer, inner = (math.cos(math.radians(a)) for a in HELMET_CONE)
@@ -318,6 +339,58 @@ class MoonView:
             lit = 0.3 + 0.7 * min(1.0, session.sunlit)
             colour = DUST_COLOR if not planet else tuple(min(1.0, c * 1.6) for c in surf.colors[0])
             r.beams(a, b, w, colour, fade * lit * 0.9)
+
+    # The Lunar Frontier -----------------------------------------------------------------------------------------
+    def frontier_props(self, world: Any, session: Any, alpha: float = 1.0) -> list:  # type: ignore[no-untyped-def]
+        """What stands on the Moon near the eye, and the rover: (kind, mesh, matrix, axes, point) in render space.
+        Asked for once a frame, before the shadows; ``draw_frontier`` draws them."""
+        f = self.frame
+        self._props = []
+        if f is None or self.body != "moon" or session.system != "sol" or f.altitude > PROP_ALTITUDE:
+            return self._props
+        from starbound_remastered.gfx.frontiermeshes import BUILDERS
+
+        now = session.t
+        if self._props_at is None or abs(now - self._props_at[0]) > 0.5 \
+                or float(np.linalg.norm(self._props_at[1] - f.eye_body)) > 500.0:
+            eye = tuple(float(v) for v in f.eye_body)
+            self._props_at = (now, f.eye_body.copy(), world.frontier.props(eye, PROP_RANGE))
+        standing = [(kind, p, None, turn) for kind, p, turn in self._props_at[2]]
+        eva = session.eva
+        if eva is not None and eva.body == "moon" and eva.rover is not None:
+            if eva.driving:
+                p, h = eva.interpolated(alpha)
+            else:
+                p, h = eva.rover.pos, eva.rover.heading
+            n = eva.surface().normal(p)
+            standing.append(("rover", p, (n, h), 0.0))
+        for kind, p, pose, turn in standing:
+            if pose is None:
+                axes = _axes(p, turn, 1.0)
+            else:
+                up = _unit(np.asarray(pose[0], dtype=np.float64))
+                x = np.asarray(pose[1], dtype=np.float64)
+                x = _unit(x - up * float(x @ up))
+                axes = np.stack([x, up, np.cross(x, up)], axis=1)
+            at = f.rot @ (np.asarray(p, dtype=np.float64) - f.frame_body)
+            axes = f.rot @ axes
+            mesh = self.r.model_mesh(("frontier", kind), BUILDERS[kind])
+            self._props.append((kind, mesh, _matrix(axes, at), axes, at))
+        return self._props
+
+    def draw_frontier(self, session: Any, time: float) -> None:
+        """The props of ``frontier_props``, their lamps glowing."""
+        from starbound_remastered.gfx.frontiermeshes import LIGHTS
+
+        r = self.r
+        dark = 1.0 - min(1.0, session.sunlit * 1.5) * 0.7
+        for kind, mesh, matrix, axes, at in self._props:
+            r.model(mesh, matrix, wear=0.22 if kind in ("rover", "wreck") else 0.1)
+            for p, size, colour, strength, blink in LIGHTS.get(kind, ()):
+                if blink and (time / blink) % 1.0 > 0.35:
+                    continue
+                g = at + axes @ np.asarray(p)
+                r.glow((float(g[0]), float(g[1]), float(g[2])), size, colour, strength * dark)
 
     # A galaxy world's finds -------------------------------------------------------------------------------------
     def _draw_features(self, f: MoonFrame, session: Any, surf) -> None:  # type: ignore[no-untyped-def]

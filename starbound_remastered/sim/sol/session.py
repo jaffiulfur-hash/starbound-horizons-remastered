@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from starbound_remastered.core.units import AU, C, LIGHT_YEAR
-from starbound_remastered.sim.sol import belts, ephemeris, landing, outer, systems
+from starbound_remastered.sim.sol import belts, ephemeris, landing, outer, systems, terrain
 from starbound_remastered.sim.sol.bodies import BY_ID, Body
 from starbound_remastered.sim.sol.ephemeris import Vec3
 from starbound_remastered.sim.sol.flight import (
@@ -197,6 +197,11 @@ class WarpTrip:
     #: (through ``mid``) so the ship drops out on the depot's side, within docking reach.
     arrive: Vec3 | None = None
     mid: Vec3 = (0.0, 0.0, 1.0)
+    #: To a site on the ground (the Lunar Frontier): the drive ends at rest over it. ``hop``: from low over the same
+    #: body or from its ground, an arc over the surface from ``hop[0]`` to ``hop[1]`` (body-fixed points).
+    label: str = ""
+    site: bool = False
+    hop: tuple[Vec3, Vec3] | None = None
 
     def heading(self, s: float) -> Vec3:
         """From the target towards the ship at path share ``s`` (0 at engagement, 1 at the drop-out)."""
@@ -206,6 +211,34 @@ class WarpTrip:
         k0, k1, k2 = (1 - s) ** 2, 2 * s * (1 - s), s * s
         return _unit((k0 * a[0] + k1 * m[0] + k2 * b[0], k0 * a[1] + k1 * m[1] + k2 * b[1],
                       k0 * a[2] + k1 * m[2] + k2 * b[2]))
+
+
+def _swing(a: Vec3, b: Vec3) -> Vec3:
+    """A direction to pass through on the way round from ``a`` to ``b``."""
+    both = _add(a, b)
+    if _len(both) > 0.2:
+        return _unit(both)
+    side = _cross(a, (0.0, 0.0, 1.0))
+    return _unit(side if _len(side) >= 0.2 else _cross(a, (1.0, 0.0, 0.0)))
+
+
+def _dist_over(a: Vec3, b: Vec3, radius: float) -> float:
+    """Metres over the ground between two directions."""
+    return math.acos(max(-1.0, min(1.0, _dot(_unit(a), _unit(b))))) * radius
+
+
+# The Lunar Frontier's flights to a site (gameplay, like the warp drive).
+SITE_ARRIVAL = 3.0e3  # m over the ground where a site trip ends
+CLEAR_HEIGHT = 3.0e4  # m: lower than this, a course to another world lifts the ship to orbit first
+SITE_HERE = 300.0  # m
+SITE_STEER = 2.5e4  # m from the site the autoland steers in from
+HOP_RANGE = 6.0e6  # m from the Moon's centre: a hop; farther, the warp drive
+HOP_FUEL = 1.0
+HOP_SECONDS = 7.0
+HOP_SECONDS_ROUND = 9.0  # more, for half way round the Moon
+HOP_HEIGHT = 2.0e5  # m
+STAND_HEIGHT = 3.6  # m from the ground to the ship's centre on its gear
+DAY_SECONDS = 86400.0
 
 
 def exit_distance(b: Body) -> float:
@@ -353,10 +386,14 @@ class SolSession:
     voyage: Voyage | None = None
     visited: list = field(default_factory=list)  # systems arrived in (the first visit goes in the journal)
     first_visits: list = field(default_factory=list, repr=False)
+    #: Where the autoland steers to, a body-fixed direction on the Moon (a Lunar Frontier site's pad), and its name.
+    landing_site: Vec3 | None = None
+    landing_name: str = ""
     autoland: str = ""  # the autoland's phase while it flies (``sim.planet.autoland``), "" off
     #: In planetfall: the world's memory of the place (``World.region_changes``: deposits taken, structures
     #: surveyed), for drawing. Not saved (the world keeps it).
     region: Any = field(default=None, repr=False)
+    _blocks_at: float = field(default=0.0, repr=False)
     # Derived each step (not saved):
     reference: str = "earth"
     altitude: float = 0.0
@@ -579,7 +616,7 @@ class SolSession:
             return "NOT ENOUGH POWER FOR WARP"
         if world.systems.fuel.value < warp_fuel(d):
             return f"NOT ENOUGH FUEL: WARP NEEDS {warp_fuel(d):.1f}"
-        blocker = self._in_the_way(self.target)
+        blocker = "" if self.trip is not None and self.trip.site else self._in_the_way(self.target)
         if blocker:
             return f"{BY_ID[blocker].name.upper()} IN THE WAY"
         return ""
@@ -618,6 +655,193 @@ class SolSession:
         self.events.append(SolEvent(f"WARP: ALIGNING ON {BY_ID[self.target].name.upper()}"))
         return ""
 
+    # Sites on the ground (the Lunar Frontier) ---------------------------------------------------------------------
+    def engage_site(self, world, direction: Vec3, name: str) -> str:  # type: ignore[no-untyped-def]
+        """Fly to a place on the Moon: by the warp drive from afar, by a hop over the ground from near it (or from
+        standing on it). The ship arrives at rest over it with the autoland on. Returns why not, or ``""``."""
+        if self.trip is not None:
+            return "DRIVE ENGAGED"
+        if self.eva is not None:
+            return "BOARD THE SHIP FIRST"
+        if self.system != "sol" or "moon" not in self.snapshot.bodies:
+            return "THE MOON IS IN ANOTHER STAR SYSTEM"
+        moon = BY_ID["moon"]
+        p, _ = self.body_state("moon")
+        rel = _sub(self.ship.pos, p)
+        if _len(rel) < HOP_RANGE:
+            if self.landed is not None and _dist_over(self.landed.rel, direction, moon.radius) < SITE_HERE:
+                return f"ALREADY AT {name.upper()}"
+            for reason in (world.systems.lost and "SHIP DISABLED",
+                           self.jump_charge is not None and "JUMP DRIVE CHARGING",
+                           world.systems.fuel.value < HOP_FUEL and "NOT ENOUGH FUEL"):
+                if reason:
+                    return reason
+            a = ephemeris.to_body(self.snapshot["moon"].axes, rel)
+            b = _scale(_unit(direction), self._site_radius(direction))
+            angle = math.acos(max(-1.0, min(1.0, _dot(_unit(a), _unit(b)))))
+            world.systems.fuel.add(-HOP_FUEL)
+            self.trip = WarpTrip("moon", "travel", duration=HOP_SECONDS + HOP_SECONDS_ROUND * angle / math.pi,
+                                 fuel=HOP_FUEL, label=name, site=True, hop=(a, b))
+            self.landed, self.contact, self.autoland = None, None, ""
+            self.gear_down = False
+            self.events.append(SolEvent(f"HOP TO {name.upper()}", "good"))
+        else:
+            if self.landed is not None:
+                return "LIFT OFF FIRST"
+            before, self.target = self.target, "moon"
+            self.trip = WarpTrip("moon", label=name, site=True)
+            reason = self.warp_status(world)
+            if reason:
+                self.trip, self.target = None, before
+                return reason
+            self.events.append(SolEvent(f"COURSE SET: {name.upper()}", "good"))
+        self.warp_index = 0
+        self.target = "moon"
+        self.landing_site, self.landing_name = _unit(direction), name
+        return ""
+
+    def lift_clear(self) -> None:
+        """Off the ground for the warp drive: a ship standing on a body, or low over it, is put in a low orbit."""
+        body_id = self.landed.body if self.landed is not None else self.surface_body
+        if self.eva is not None or (self.landed is None and self.altitude > CLEAR_HEIGHT):
+            return
+        b = BY_ID[body_id]
+        p, v = self.body_state(body_id)
+        out = _unit(_sub(self.ship.pos, p))
+        air = b.atmosphere.top if b.atmosphere is not None and b.atmosphere.surface_density > 0 else 0.0
+        ship = self.ship
+        ship.pos = ship.prev_pos = _add(p, _scale(out, b.radius + air + 2.0 * CLEAR_HEIGHT))
+        ship.vel = self._circular_velocity(body_id, ship.pos, p, v)
+        ship.omega = (0.0, 0.0, 0.0)
+        self.landed = self.contact = None
+        self.autoland = ""
+        self.landing_site, self.landing_name = None, ""
+        self.gear_down = False
+        self._update_environment(self.places())
+
+    def _site_radius(self, direction: Vec3) -> float:
+        """Where a site trip ends, from the Moon's centre."""
+        d = _unit(direction)
+        ground = self.ground.cache_for("moon").height(d, terrain_detail(SITE_ARRIVAL), "radar")
+        return BY_ID["moon"].radius + ground + SITE_ARRIVAL
+
+    def _site_state(self) -> tuple[Vec3, Vec3, Quat]:
+        """(position, velocity, attitude) at rest over the landing site, level."""
+        assert self.landing_site is not None
+        p, v = self.body_state("moon")
+        axes = self.snapshot["moon"].axes
+        out = ephemeris.from_body(axes, self.landing_site)
+        rel = _scale(out, self._site_radius(self.landing_site))
+        ahead = _sub(qrotate(self.ship.q, (1.0, 0.0, 0.0)), _scale(out, _dot(qrotate(self.ship.q, (1.0, 0.0, 0.0)), out)))
+        if _len(ahead) < 0.1:
+            ahead = _cross(out, axes[2]) if abs(_dot(out, axes[2])) < 0.99 else _cross(out, axes[0])
+        return (_add(p, rel), _add(v, ephemeris.surface_velocity(BY_ID["moon"], axes, rel)),
+                from_axes(_unit(ahead), out))
+
+    def _arrive_over_site(self, world) -> None:  # type: ignore[no-untyped-def]
+        """The end of a site trip: at rest over the pad, the autoland flying."""
+        ship = self.ship
+        self.trip = None
+        ship.pos, ship.vel, ship.q = self._site_state()
+        ship.prev_pos, ship.prev_q, ship.omega = ship.pos, ship.q, (0.0, 0.0, 0.0)
+        ship.assist = True
+        self.surface_body = "moon"
+        self.altitude = SITE_ARRIVAL
+        self.events.append(WarpDropped(f"DROPPED OUT OVER {self.landing_name.upper()}", "good"))
+        reason = self.toggle_autoland(world) if not self.autoland else ""
+        if reason:
+            self.events.append(SolEvent(reason, "warning"))
+
+    def _step_hop(self, world, dt: float) -> bool:  # type: ignore[no-untyped-def]
+        trip = self.trip
+        assert trip is not None and trip.hop is not None
+        trip.timer += dt
+        u = min(1.0, trip.timer / trip.duration)
+        s = u * u * (3 - 2 * u)
+        a, b = trip.hop
+        ua, ub = _unit(a), _unit(b)
+        angle = math.acos(max(-1.0, min(1.0, _dot(ua, ub))))
+        side = _sub(ub, _scale(ua, _dot(ua, ub)))
+        if _len(side) < 1e-9:
+            side = _cross(ua, (0.0, 0.0, 1.0)) if abs(ua[2]) < 0.9 else _cross(ua, (1.0, 0.0, 0.0))
+        side = _unit(side)
+        d = _add(_scale(ua, math.cos(angle * s)), _scale(side, math.sin(angle * s)))
+        ahead = _add(_scale(ua, -math.sin(angle * s)), _scale(side, math.cos(angle * s)))
+        top = min(HOP_HEIGHT, max(4.0e3, angle * _len(b) * 0.2))
+        r = _len(a) + (_len(b) - _len(a)) * s + top * math.sin(math.pi * u) ** 1.5
+        axes = self.snapshot["moon"].axes
+        p, v = self.body_state("moon")
+        ship = self.ship
+        ship.prev_pos, ship.prev_q = ship.pos, ship.q
+        was = ship.pos
+        ship.pos = _add(p, ephemeris.from_body(axes, _scale(d, r)))
+        out, fwd = ephemeris.from_body(axes, d), ephemeris.from_body(axes, ahead)
+        # The nose swings round to the way ahead over the first moments.
+        k = min(1.0, 3.0 * dt + max(0.0, u - 0.25))
+        now = qrotate(ship.q, (1.0, 0.0, 0.0))
+        nose = _add(_scale(now, 1.0 - k), _scale(fwd, k))
+        nose = _sub(nose, _scale(out, _dot(nose, out)))
+        ship.q = from_axes(_unit(nose) if _len(nose) > 1e-3 else fwd, out)
+        trip.speed = _len(_sub(ship.pos, was)) / dt if dt > 0 else 0.0
+        ship.vel = v
+        ship.omega = (0.0, 0.0, 0.0)
+        ship.main_level, ship.effort = 0.0, 0.0
+        trip.progress = u
+        if u >= 1.0:
+            self._arrive_over_site(world)
+        return True
+
+    def wait(self, world, seconds: float) -> str:  # type: ignore[no-untyped-def]
+        """Let time pass where the ship is (the Lunar Frontier's rest until daylight): on the ground it turns with
+        the body, in space it keeps its place beside the reference body. Returns why not, or ``""``."""
+        if self.eva is not None:
+            return "BOARD THE SHIP FIRST"
+        if self.trip is not None or self.voyage is not None or self.jump_charge is not None:
+            return "DRIVES ENGAGED"
+        if self.autoland or (self.landed is None and self.altitude < 2.0e4):
+            return "LAND OR CLIMB AWAY FIRST"
+        t = min(self.t + max(0.0, seconds), ephemeris.EPOCH_RANGE[1] - DAY_SECONDS)
+        passed = max(0.0, t - self.t)
+        rel, vel = self.relative(self.reference)
+        self.t += passed
+        self._prev_snap, self._snap = None, self._at(self.t)
+        ship = self.ship
+        if self.landed is not None:
+            now = self.snapshot[self.landed.body]
+            rel = ephemeris.from_body(now.axes, self.landed.rel)
+            ship.pos = _add(now.pos, rel)
+            ship.vel = _add(now.vel, ephemeris.surface_velocity(BY_ID[self.landed.body], now.axes, rel))
+            ship.q = qmul(_body_quat(now.axes), self.landed.q_rel)
+        else:
+            p, v = self.body_state(self.reference)
+            ship.pos, ship.vel = _add(p, rel), _add(v, vel)
+        ship.prev_pos, ship.prev_q = ship.pos, ship.q
+        world.advance_clock(passed)
+        self._update_environment(self.places())
+        return ""
+
+    def set_down(self, direction: Vec3) -> None:
+        """Stand the ship on the Moon at a body-fixed direction (the tug's delivery): held there, engines safe."""
+        now = self.snapshot["moon"]
+        d = _unit(direction)
+        n = self.ground.cache_for("moon").normal(d, terrain.FINEST, "ship")
+        up = _unit(_add(_scale(d, 0.3), _scale((float(n[0]), float(n[1]), float(n[2])), 0.7)))
+        out, up_e = ephemeris.from_body(now.axes, d), ephemeris.from_body(now.axes, up)
+        g = self.ground.radius(BY_ID["moon"], now.axes, _scale(out, BY_ID["moon"].radius), terrain.FINEST, "ship")
+        rel = _scale(out, g + STAND_HEIGHT)
+        east = _cross(now.axes[2], up_e) if abs(_dot(now.axes[2], up_e)) < 0.99 else _cross(now.axes[0], up_e)
+        ship = self.ship
+        ship.pos = ship.prev_pos = _add(now.pos, rel)
+        ship.vel = _add(now.vel, ephemeris.surface_velocity(BY_ID["moon"], now.axes, rel))
+        ship.q = ship.prev_q = from_axes(_unit(_cross(up_e, east)), up_e)
+        ship.omega = (0.0, 0.0, 0.0)
+        self.trip = self.voyage = self.jump_charge = self.contact = None
+        self.autoland, self.warp_index = "", 0
+        self.gear_down, self.gear_level = True, 1.0
+        self.landed = Landed("moon", ephemeris.to_body(now.axes, rel), qmul(qconj(_body_quat(now.axes)), ship.q))
+        self._prev_snap = None
+        self._update_environment(self.places())
+
     def _trip_starts(self, world, dt: float) -> bool:  # type: ignore[no-untyped-def]
         """Advance the align and spool phases (in normal space); True once the ship leaves it this frame."""
         if self.trip is None or self.trip.phase == "travel":
@@ -629,6 +853,8 @@ class SolSession:
         trip = self.trip
         if trip is None:
             return False
+        if trip.hop is not None:
+            return self._step_hop(world, dt)
         if trip.phase in ("align", "spool"):
             reason = self.warp_status(world)
             if reason:
@@ -656,11 +882,11 @@ class SolSession:
             trip.direction = _unit(rel)
             if target.field:
                 out = _unit(belts.depot_for(target.id).offset)
-                both = _add(trip.direction, out)
-                side = _cross(trip.direction, (0.0, 0.0, 1.0))
-                if _len(side) < 0.2:
-                    side = _cross(trip.direction, (1.0, 0.0, 0.0))
-                trip.arrive, trip.mid = out, _unit(both) if _len(both) > 0.2 else _unit(side)
+                trip.arrive, trip.mid = out, _swing(trip.direction, out)
+            if trip.site and self.landing_site is not None:
+                trip.exit_distance = self._site_radius(self.landing_site)
+                trip.arrive = self._site_out()
+                trip.mid = _swing(trip.direction, trip.arrive)
             trip.duration = warp_seconds(d)
             trip.fuel = warp_fuel(d)
             trip.phase, trip.timer = "travel", 0.0
@@ -682,6 +908,8 @@ class SolSession:
         ship = self.ship
         ship.prev_pos = ship.pos
         ship.prev_q = ship.q
+        if trip.site and self.landing_site is not None:
+            trip.arrive = self._site_out()  # the Moon turns under the way there
         out = trip.heading(s)
         ship.pos = _add(p, _scale(out, dist))
         ship.vel = _add(v, _scale(out, -trip.speed))
@@ -689,8 +917,16 @@ class SolSession:
         ship.q = from_axes(_scale(out, -1.0), qrotate(ship.q, (0.0, 0.0, 1.0)))
         ship.main_level, ship.effort = 0.0, 0.0
         if u >= 1.0:
-            self._drop_out(early=False)
+            if trip.site:
+                self._arrive_over_site(world)
+            else:
+                self._drop_out(early=False)
         return True
+
+    def _site_out(self) -> Vec3:
+        """The way out from the Moon's centre over the landing site, now."""
+        assert self.landing_site is not None
+        return ephemeris.from_body(self.snapshot["moon"].axes, self.landing_site)
 
     def _circular_velocity(self, centre_id: str, pos: Vec3, p: Vec3, v: Vec3) -> Vec3:
         """The velocity of a circular orbit about ``centre_id`` (at ``p``, moving at ``v``) through ``pos``,
@@ -1057,6 +1293,9 @@ class SolSession:
         self._step_jump(world, dt)
         self._systems(world, dt, effort / dt if dt > 0 else 0.0)
         out_events, self.events = self.events, []
+        frontier = getattr(world, "frontier", None)
+        if frontier is not None and not self.galaxy:
+            out_events += frontier.after_step(world, self, out_events, dt)
         if self.galaxy and getattr(world, "planetfall", None) is not None:
             from starbound_remastered.sim.planet import planetfall
 
@@ -1533,6 +1772,14 @@ class SolSession:
         standing = self.contact is not None and any(self.contact.pads)
         height = max(0.0, self.instruments.radar if self.instruments.radar is not None and self.altitude < 5.0e3
                      else self.altitude)
+        if self.landing_site is not None and k == "moon" and not standing:
+            # Steer to the site: a sideways velocity towards it that dies out over it is what the autoland holds.
+            pad = ephemeris.from_body(self.snapshot[k].axes, self.landing_site)
+            off = _sub(pad, _scale(up, _dot(pad, up)))
+            away = _len(off) * _len(rel)
+            if away < SITE_STEER:
+                fastest = 60.0 if height > A.HOVER_FROM else 5.0
+                vel_rel = _sub(vel_rel, _scale(_unit(off), min(fastest, away * 0.12)) if away > 0.5 else (0.0, 0.0, 0.0))
         phase, aim, up_aim, ctl = A.controls(self.ship.q, up, vel_rel, height, g, perf, standing)
         if phase in ("hover", "settle"):
             self.ship.hold = "hover"  # on the pads the hover hold lets the ship settle onto all of them
@@ -1563,6 +1810,7 @@ class SolSession:
         q_body = _body_quat(axes)
         self.landed = Landed(body_id, ephemeris.to_body(axes, rel), qmul(qconj(q_body), ship.q))
         self.autoland = ""
+        self.landing_site, self.landing_name = None, ""
         ship.omega = (0.0, 0.0, 0.0)
         self.warp_index = min(self.warp_index, WARP_LEVELS.index(PHYSICS_WARP))
         self.events.append(SolEvent(f"LANDED ON {BY_ID[body_id].name.upper()} - ENGINES SAFE", "good"))
@@ -1737,6 +1985,9 @@ class SolSession:
             eva.ground.cache = self.ground.cache_for(eva.body)  # one set of patches for the ship and the walker
         eva.footprints = self.footprints
         self.eva = eva
+        frontier = getattr(world, "frontier", None)
+        if frontier is not None and frontier.active:
+            frontier.equip(eva, self.ship_on_ground())
         self.warp_index = 0
         if self.galaxy and world.planetfall is not None:
             from starbound_remastered.sim.planet import planetfall
@@ -1797,10 +2048,23 @@ class SolSession:
         if eva is None:
             return []
         ship = self.ship_on_ground()
+        if eva.body == "moon":
+            self._place_blocks(world, eva)
         events = eva.step(controls, dt, *(ship if ship else (None, None)))
         if any(isinstance(e, Recalled) for e in events):
             self._end_eva(world, keep_samples=False)
         return events
+
+    def _place_blocks(self, world, eva) -> None:  # type: ignore[no-untyped-def]
+        """What stands around the walker (landers, the base), looked up twice a second."""
+        if eva.blocks and self.t - self._blocks_at < 0.5 and self.t >= self._blocks_at:
+            return
+        from starbound_remastered.sim.sol.frontier import PROPS, SITE_NEAR
+
+        self._blocks_at = self.t
+        frontier = getattr(world, "frontier", None)
+        props = frontier.props(eva.pos, SITE_NEAR) if frontier is not None else []
+        eva.blocks = [(p, PROPS[kind]) for kind, p, _ in props if PROPS[kind] > 0.0] or [((0.0, 0.0, 0.0), 0.0)]
 
     # The landing gear ---------------------------------------------------------------------------------------------
     def toggle_gear(self) -> str:
@@ -1938,6 +2202,7 @@ class SolSession:
             "landings": list(self.landings),
             "system": self.system, "origin": list(self.origin), "destination": self.destination,
             "visited": list(self.visited), "crossings": list(self.crossings), "autoland": self.autoland,
+            "landing": None if self.landing_site is None else [list(self.landing_site), self.landing_name],
         }
 
     def save_dict(self) -> dict:
@@ -1947,7 +2212,10 @@ class SolSession:
         charging drive isn't saved (it is dropped, its fuel not yet spent)."""
         data = self.to_dict()
         trip, voyage = self.trip, self.voyage
-        if trip is not None and trip.phase == "travel":
+        if trip is not None and trip.phase == "travel" and trip.site:
+            pos, vel, q = self._site_state()
+            data.update(pos=list(pos), vel=list(vel), q=list(q), omega=[0.0, 0.0, 0.0], autoland="brake")
+        elif trip is not None and trip.phase == "travel":
             p, v = self.body_state(trip.target)
             out = trip.heading(1.0)
             pos = _add(p, _scale(out, trip.exit_distance))
@@ -2005,6 +2273,9 @@ class SolSession:
         session.crossings = [str(v) for v in data.get("crossings", [])]
         autoland = str(data.get("autoland", ""))
         session.autoland = autoland if autoland in ("brake", "hover", "settle") else ""
+        landing_at = data.get("landing")
+        if landing_at and system_id == "sol":
+            session.landing_site, session.landing_name = _unit(vec(landing_at[0])), str(landing_at[1])
         ship = session.ship
         ship.pos = ship.prev_pos = vec(data["pos"])
         ship.vel = vec(data["vel"])
