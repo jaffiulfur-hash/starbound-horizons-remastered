@@ -23,6 +23,7 @@ Mouse: click a star or a body to select it, drag with the right button to pan.
 from __future__ import annotations
 
 import math
+import zlib
 from typing import Any
 
 import pygame
@@ -98,6 +99,14 @@ def _held(key: int) -> bool:
         return bool(pygame.key.get_pressed()[key])
     except (pygame.error, IndexError):
         return False
+
+
+def star_seed(nav, summary) -> int:  # type: ignore[no-untyped-def]
+    """The seed a charted system's star is drawn from: the system's own, so the map shows the star that flight
+    does and the same one every time the game is started (a summary carries no seed, and Python's ``hash`` of
+    its id changes with every process)."""
+    system = nav.find_system(summary.id)
+    return system.seed if system is not None else zlib.crc32(summary.id.encode())
 
 
 class NavMapScene(Scene):
@@ -605,7 +614,7 @@ class NavMapScene(Scene):
         if picked is not None:
             p = (picked.x / SECTOR_SIZE, 0.0, picked.y / SECTOR_SIZE)
             star = STAR_CLASS_BY_CODE[picked.star_class]
-            r.star(p, world_size(view, p, 9.0), star.color, star.glow, picked.seed)  # the system's own seed: the star it shows in flight
+            r.star(p, world_size(view, p, 9.0), star.color, star.glow, star_seed(nav, picked))
         # Discovered points of interest, up close.
         if level == 3:
             sx0, sy0, sx1, sy1 = self.visible_sectors()
