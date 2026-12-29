@@ -63,6 +63,7 @@ sudo apt install ./dist/starbound-horizons-remastered_*_all.deb ./dist/starbound
 | `--data-dir DIR` | settings, logs and saves (default `~/.local/share/starbound-horizons-remastered`, or `$SBH_REMASTERED_DATA_DIR`) |
 | `--legacy-dir DIR` | where the 2D game's saves are, for **Import 2D Saves** (default: the 2D game's own data dir) |
 | `--no-sound`, `--debug` | silence; verbose log plus diagnostics overlay (F3 toggles it) |
+| `--dev` | developer tools: frame-time graph and memory in the overlay, simulation pause (F6) and single step (F7) |
 
 The 2D game still starts exactly as before, from its own folder with its own command.
 

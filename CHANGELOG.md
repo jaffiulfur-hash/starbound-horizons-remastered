@@ -2,6 +2,22 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
+## Unreleased
+
+### Added
+- **Ambience and interface volume** in Settings → Audio, beside master, music and effects. Ambience is the ship's
+  interior, life support, wind and the suit; interface is menu and trading sounds. Your current effects volume is
+  carried over to both.
+- **Developer tools** behind `--dev` (or `SBH_DEV=1`): a frame-time graph and memory figures in the F3 overlay,
+  simulation pause (F6) and single step (F7).
+- `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT_ROADMAP.md` and `docs/KNOWN_ISSUES.md`.
+
+### Fixed
+- **The stellar wind stood still.** The particles streaming from every star (and the particle scanner's display) were
+  frozen and flare particles did not show: their clock was never set.
+- A star picked on the galaxy map looked different each time the game was started, and unlike the same star in flight.
+- A failed terrain or rock worker on the Moon is now logged.
+
 ## 1.15.0 — 2026-12-28
 
 ### Added

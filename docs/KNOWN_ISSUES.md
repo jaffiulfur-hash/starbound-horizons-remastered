@@ -1,0 +1,57 @@
+# Known issues
+
+From the audit of 1.15.0 on 2026-12-29. Each entry says how it is known: **reproduced** (seen in a run),
+**read** (found by reading the code, not yet reproduced) or **observed** (seen once, not investigated).
+Roadmap numbers (`FE-…`) refer to `docs/DEVELOPMENT_ROADMAP.md`.
+
+## Fixed on `fable-enhancements`
+
+| Issue | How it was known | Fix |
+| --- | --- | --- |
+| **The stellar wind never moved.** In `Renderer.heliosphere` the `u_time` entry sat behind a comment on the same line, so the particle shader's clock stayed at 0: wind, photons and neutrinos stood still and flare particles were normally invisible. In the code since at least 1.10.0. | Read, then the particle scanner screen compared before and after on the GPU | `gfx/renderer.py`; a test now checks that every uniform the particle shader declares is passed |
+| **A graphics test failed depending on what ran before it.** `test_grade_keeps_black_dark_and_cool` read a texture it had never filled, which is undefined in OpenGL. It failed in the full run on Mesa's nouveau driver and passed alone. | Reproduced in the baseline run (1 failed, 263 passed before the run stopped) | The test fills its texture with zeros |
+| **A star picked on the map looked different on every launch,** and unlike the same star in flight: its look was seeded with Python's `hash()` of a string, which changes per process. | Read | `scenes/navmap.py` uses the system's own seed |
+| **Two worker failures were silent.** A failed terrain or rock worker on the Moon was absorbed without a log line (the chunk was rebuilt on the main thread; the rocks were dropped). | Read | `gfx/lunar.py` logs both with the traceback |
+| **Ambience and interface sounds could not be set apart from effects.** | Feature gap | Two new volume settings; older configs keep their mix |
+
+## Open: likely defects
+
+| # | Issue | Known by | Plan |
+| --- | --- | --- | --- |
+| 1 | **Ringed gas giants lose their rings on approach.** `sim/planet/system.py` builds the six-axis body without `rings`, while the galaxy view draws them. | Read | FE-004 |
+| 2 | **Rocks can paint over rings, atmospheres and coronas that are in front of them.** `Renderer.finish` draws the instanced rocks after the deferred transparents, which write no depth. | Read | FE-003 |
+| 3 | **Mission markers vanish with distance.** `SpaceWorld.mission_target_position` only searches the loaded 3×3 sectors, so the HUD marker of most missions disappears until you are close. The function's own description says so, so this is a limit rather than a slip: a fix needs missions to carry their target's galactic position (only rescues do). | Read | FE-012 |
+| 4 | **Fast ships can pass through small rocks in six-axis fields.** The rock test is an overlap at the end of the substep, not a sweep (rocks from 4 m, ship 6 m). | Read | FE-007 |
+| 5 | **Without `GL_ARB_clip_control` the ground never draws in six-axis flight** (`gfx/moonview.py`); only the planet's disc shows. Affects old drivers and some OpenGL 3.3-only hardware. | Read | FE-003 |
+| 6 | **Very large streaks cross the screen in the particle scanner view** close to a star (near-camera particles). Present before and after the wind fix. | Observed in `smoke --only scanner` | FE-005 |
+| 7 | **The refinery switch has no control.** `refinery_enabled` is saved and obeyed, but nothing in the interface changes it. | Read | FE-008 |
+| 8 | **A leftover type import** of `core.touch`, which no longer exists (`core/scene.py`, under `TYPE_CHECKING`, so harmless at run time), and unused `touch_*` config fields. | Read | FE-002 |
+| 9 | **Unused imports and functions** in `gfx/renderer.py`, `scenes/title.py`, `sim/warp.py`, `sim/world.py`, `sim/sky.py`, `gfx/humanoid.py`; an unused `u_bloom_wide` uniform in the post shader. | Read (name search) | FE-002 |
+| 10 | **`docs/rendering.md` gives the wrong texture sizes** for planet and ground maps (those are the Earth map's; baked maps cap at 2048/2048/4096/4096). | Read | FE-002 |
+
+## Open: limits by design
+
+- **No software renderer.** OpenGL 3.3 is required; without it the game explains and exits. A CPU OpenGL
+  driver (llvmpipe) works but is slow.
+- **Galaxies beyond the first are unreachable** in single player, although the generator can build them.
+- **No combat or NPC ships in six-axis flight.**
+- **In the galaxy view** atmospheres are a rim shell (no scattering), rings and planets do not shadow each
+  other, and only one star lights a body in a binary.
+- **Eclipses** are computed for the Earth and Moon only.
+- **Ship, station and rock shadows need the optional Vulkan ray tracer**, which is off by default.
+- **City lights** exist on Earth only.
+- **Missions cannot fail or expire;** abandoning one deletes it.
+- **Docking has no alignment step:** within 150 m and under 80 m/s, a key press docks.
+- **Sound and the network keep running** while the developer tools pause the simulation.
+
+## About this machine
+
+On 2026-12-29 the game ran on **Mesa's nouveau driver** (`NV197`, Mesa 25.0.7), not NVIDIA's own driver
+that `docs/performance.md` was measured with (620.70.10). Frame rates on the two are not comparable, and
+the test in the second row above only failed on nouveau. `nvidia-smi` is not installed.
+
+## Test status
+
+Baseline on `main` (2026-12-29, Python 3.13, headless): the run stopped at its first failure after
+**263 passed, 1 failed, 12 skipped** (11 need `SBH_GL_SMOKE=1`, 1 is Windows-only). The figures after the
+fixes above are in the roadmap's FE-001 entry.
