@@ -38,6 +38,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", help="directory for config, logs and saves (default: per-user data dir)")
     parser.add_argument("--legacy-dir", help="the original 2D game's data directory, for importing saves")
     parser.add_argument("--debug", action="store_true", help="verbose logging and the diagnostics overlay")
+    parser.add_argument("--dev", action="store_true",
+                        help="developer tools: frame-time graph and memory in the overlay (F3), simulation "
+                             "pause (F6) and single step (F7)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fullscreen", action="store_true", help="start in fullscreen")
     mode.add_argument("--windowed", action="store_true", help="start in a window")
@@ -91,8 +94,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
     app = App(config, data_dir, seed=args.seed, save_config_on_exit=not args.no_save_config,
               sound=not args.no_sound, platform=platform,
-              legacy_dir=Path(args.legacy_dir).expanduser() if args.legacy_dir else None)
-    if args.debug:
+              legacy_dir=Path(args.legacy_dir).expanduser() if args.legacy_dir else None, dev=args.dev)
+    if args.debug or args.dev:
         app.show_debug = True
     try:
         signal.signal(signal.SIGTERM, lambda _s, _f: app.quit())
