@@ -67,8 +67,10 @@ in the code; see `docs/ARCHITECTURE.md`.
   atmospheres in six-axis flight. Each world has a name, radius, gravity, temperature, atmosphere, rotation
   and orbital period, deposits, hazards, habitability and a seed. The Solar System's bodies have their real
   features. All deterministic.
-- **Missing:** rings in six-axis flight (defect 1); ring and planet shadows and real scattering in the
-  galaxy view; eclipses beyond Earth and Moon; night-side lights on inhabited worlds; a toxic kind and a
+- **Done on this branch:** procedural ringed giants keep their rings in six-axis flight; in the galaxy view
+  the planet shades its rings and the rings shade the planet; rings lie in the equator in both views
+  (`sim/planet/rings.py`).
+- **Missing:** real scattering in the galaxy view; eclipses beyond Earth and Moon; night-side lights on inhabited worlds; a toxic kind and a
   dwarf kind of their own (toxic is an atmosphere today, dwarfs exist only in Sol); mass in kilograms on
   every world.
 - **Do:** in that order. Lunar Frontier content is not to be changed.

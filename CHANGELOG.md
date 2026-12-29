@@ -12,7 +12,14 @@ All notable changes to Starbound Horizons Remastered. Released versions match `d
   simulation pause (F6) and single step (F7).
 - `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT_ROADMAP.md` and `docs/KNOWN_ISSUES.md`.
 
+### Changed
+- **Ringed gas giants cast shadows.** In the galaxy the planet's shadow falls across its rings and the rings' shadow
+  across the planet, and rings seen from their unlit side are dimmer.
+- Rings now lie in their planet's equator, parallel to its cloud bands (they were tilted on their own).
+
 ### Fixed
+- **Ringed gas giants lost their rings** when seen in six-axis flight, from orbit round one of their moons or from
+  its surface. They keep them now, with the same extent, colours and gaps.
 - **The stellar wind stood still.** The particles streaming from every star (and the particle scanner's display) were
   frozen and flare particles did not show: their clock was never set.
 - A star picked on the galaxy map looked different each time the game was started, and unlike the same star in flight.

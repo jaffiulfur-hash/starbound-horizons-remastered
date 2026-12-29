@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 from pygame.math import Vector2
 
+from starbound_remastered.sim.planet import rings
 from starbound_remastered.core.units import AU, G, SOLAR_LUMINOSITY, SOLAR_RADIUS
 from starbound_remastered.sim.sol.bodies import BY_ID, Atmosphere, Body, Rotation
 
@@ -203,10 +204,11 @@ def _world_body(bid: str, gbody, profile, radius: float, gm: float, kind: str, p
     facts = (("Type", profile.type_label), ("Surface gravity", f"{profile.gravity:.2f} g"),
              ("Mean temperature", f"{profile.temperature_c} °C"), ("Atmosphere", profile.atmosphere.label))
     mat = "galaxy" if profile.planet_type != "gaseous" else "galaxy-gas"
+    ringed = rings.design(gbody.seed, radius) if getattr(profile, "has_rings", False) else None
     return Body(bid, gbody.name, kind, gm, gm / G, radius, radius, gm / (radius * radius), period / 3600.0,
                 math.degrees(tilt_of(gbody.seed)), Rotation(0.0, 90.0, 0.0, w_rate, model="galaxy"), albedo, v10,
                 profile.type_label, air, None, parent=parent, temperature=profile.temperature, material=mat,
-                facts=facts, system=system_id)
+                facts=facts, system=system_id, rings=ringed)
 
 
 def register_system(galaxy_system, contents) -> str:  # type: ignore[no-untyped-def]

@@ -31,6 +31,7 @@ from starbound_remastered.gfx import depth, mathx, meshes, raytrace, shaders, st
 from starbound_remastered.gfx.bake import Bakery
 from starbound_remastered.gfx.planetmaps import PlanetAtlas
 from starbound_remastered.gfx.camera import FrameView
+from starbound_remastered.sim.planet import rings
 from starbound_remastered.sim.planet.params import ATMO_COLORS, CLOUDS, PLANET_KINDS, planet_params  # noqa: F401
 from starbound_remastered.ui.theme import PALETTE, lerp_color, linear
 
@@ -49,6 +50,7 @@ DETAIL_UNITS = (2, 3)  # the texture pack's close-up layers: albedo + height, no
 GLOBE_UNITS = (16, 17)  # its planet layers (GL 3.3 guarantees 48 combined units; 16 per shader stage)
 
 
+RING_OPACITY = 0.85  # of a procedural giant's densest ring, seen face on (drawn, and in the shadow it casts)
 QUALITY_DETAIL = {"low": 0.0, "medium": 0.4, "high": 0.75, "ultra": 1.0}  # fine shading detail by quality
 
 # Stylised realism: per program, how far diffuse light wraps past the terminator and how strong the cool
@@ -1112,6 +1114,17 @@ class Renderer:
         set_uniform(prog, "u_map_size", float(maps.size))
         set_uniform(prog, "u_clouds", 1.0 if maps.clouds is not None else 0.0)
         set_uniform(prog, "u_flat", params["colors"][0])
+        ringed = bool(getattr(profile, "has_rings", False))
+        # Rings lie in the equator: the plane whose normal is the pole (``u_spin`` turns it to map +y).
+        ring_model = mathx.mul(mathx.translate(*p), mathx.rotate_x(-tilt))
+        ring_normal = (ring_model[4], ring_model[5], ring_model[6])
+        inner, outer = rings.span(radius)
+        set_uniform(prog, "u_ring_span", (inner, outer) if ringed else (0.0, 0.0))
+        if ringed:
+            set_uniform(prog, "u_ring_normal", ring_normal)
+            set_uniform(prog, "u_ring_centre", p)
+            set_uniform(prog, "u_ring_opacity", RING_OPACITY)
+            set_uniform(prog, "u_ring_seed", float(seed % 100))
         self.sphere.render("planet")
         self.draw_calls += 1
         self.triangles += self.sphere.count // 3
@@ -1133,12 +1146,10 @@ class Renderer:
                 self.draw_calls += 1
 
             self._deferred.append(draw_atmo)
-        if getattr(profile, "has_rings", False):
-            rng = rng_for(seed, 0x2146)
-            pair = rng.choice((("sand", "clay"), ("silver", "slate"), ("ice", "sky")))
-            tilt_m = mathx.mul(mathx.translate(*p), mathx.mul(mathx.rotate_x(0.42 + (seed % 7) * 0.03),
-                                                              mathx.rotate_z(0.15)))
-            self.planet_ring(tilt_m, radius * 1.35, radius * 2.25, linear(pair[0]), linear(pair[1]), seed)
+        if ringed:
+            pair = rings.palette(seed)
+            self.planet_ring(ring_model, inner, outer, linear(pair[0]), linear(pair[1]), seed,
+                             centre=p, planet_radius=radius, normal=ring_normal)
 
     def _px_radius(self, p: tuple[float, float, float], radius: float) -> float:
         """Radius in pixels a sphere is drawn at (very large when the camera is at or inside it)."""
@@ -1152,7 +1163,13 @@ class Renderer:
         ang = math.asin(min(1.0, radius / dist))
         return math.tan(ang) * (view.size[1] / 2) / math.tan(view.fov / 2)
 
-    def planet_ring(self, model: mathx.Mat4, inner: float, outer: float, c0: tuple, c1: tuple, seed: int) -> None:
+    def planet_ring(self, model: mathx.Mat4, inner: float, outer: float, c0: tuple, c1: tuple, seed: int, *,
+                    centre: tuple[float, float, float] = (0.0, 0.0, 0.0), planet_radius: float = 0.0,
+                    normal: tuple[float, float, float] = (0.0, 1.0, 0.0)) -> None:
+        """A procedural ring system in the plane ``model`` puts at y = 0. With ``planet_radius`` the planet at
+        ``centre`` casts its shadow across it; ``normal`` is the plane's, to tell the lit side from the other."""
+        light, light_color = self._light
+
         def draw() -> None:
             ctx = self.ctx
             ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
@@ -1160,8 +1177,14 @@ class Renderer:
             set_uniform(p, "u_model", mathx.to_bytes(model))
             set_uniform(p, "u_radius", (inner + outer) / 2)
             set_uniform(p, "u_half_width", (outer - inner) / 2)
-            set_uniform(p, "u_color", (*c0, 0.85))
+            set_uniform(p, "u_color", (*c0, RING_OPACITY))
             set_uniform(p, "u_color2", c1)
+            set_uniform(p, "u_centre", centre)
+            set_uniform(p, "u_planet_radius", planet_radius)
+            set_uniform(p, "u_normal", normal)
+            # The light the planet was drawn in: this runs after the frame's last ``set_light``.
+            set_uniform(p, "u_light_dir", light)
+            set_uniform(p, "u_light_color", light_color)
             set_uniform(p, "u_seed", float(seed % 100))
             self.disc_vao.render(moderngl.TRIANGLE_STRIP, vertices=self.ring_vertices)
             self.draw_calls += 1

@@ -433,6 +433,19 @@ out vec4 f_color;
 """
 
 # Planets and moons: procedural surface from the profile, clouds, night side, lava glow.
+# The rings of procedural gas giants (``sim.planet.rings`` has the same envelope for six-axis flight): how much
+# light they stop at ``t`` across their span (0 inner edge, 1 outer), and their fine bands. Needs NOISE_TEX.
+RING_PROFILE = """
+float ring_bands(float t, float seed) {
+    return vnoise(vec3(t * 40.0, seed, 0.0)) * 0.6 + vnoise(vec3(t * 140.0, seed, 1.0)) * 0.4;
+}
+float ring_alpha(float t, float bands) {
+    if (t <= 0.0 || t >= 1.0) return 0.0;
+    float gap = smoothstep(0.015, 0.03, abs(t - 0.62)) * (0.6 + 0.4 * smoothstep(0.01, 0.025, abs(t - 0.3)));
+    return smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.85, t) * (0.15 + 0.75 * bands * bands) * gap;
+}
+"""
+
 PLANET_VS = """
 #version 330 core
 uniform mat4 u_vp;
@@ -454,7 +467,7 @@ void main() {
 
 PLANET_FS = """
 #version 330 core
-""" + NOISE_TEX + LIGHTING + OCTA + """
+""" + NOISE_TEX + LIGHTING + OCTA + RING_PROFILE + """
 // Baked maps (gfx/planetmaps.py): sqrt(albedo) + roughness, relief gradient + lava glow, clouds.
 uniform sampler2D u_albedo_map;
 uniform sampler2D u_grad_map;
@@ -470,6 +483,13 @@ uniform mat3 u_spin;
 uniform sampler2DArray u_detail_lh;  // texture pack detail layers (units 2, 3): close-orbit surface detail
 uniform sampler2DArray u_detail_n;
 uniform float u_hd;
+// Rings, for the shadow they cast on the world: inner and outer radius (y = 0: no rings), the plane's
+// normal, the world's centre, the opacity of the densest ring and the bands' seed.
+uniform vec2 u_ring_span;
+uniform vec3 u_ring_normal;
+uniform vec3 u_ring_centre;
+uniform float u_ring_opacity;
+uniform float u_ring_seed;
 in vec3 v_pos;
 in vec3 v_normal;
 in vec3 v_dir;
@@ -477,6 +497,18 @@ out vec4 f_color;
 vec3 spin_y(vec3 d, float a) {
     float c = cos(a), s = sin(a);
     return vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
+}
+// The share of the star's light that reaches p through the rings (1 without rings).
+float ring_light(vec3 p, vec3 l) {
+    if (u_ring_span.y <= 0.0) return 1.0;
+    float ln = dot(l, u_ring_normal);
+    if (abs(ln) < 1e-4) return 1.0;
+    float tr = dot(u_ring_centre - p, u_ring_normal) / ln;
+    if (tr <= 0.0) return 1.0;
+    float t = (length(p + l * tr - u_ring_centre) - u_ring_span.x) / (u_ring_span.y - u_ring_span.x);
+    float a = ring_alpha(t, ring_bands(t, u_ring_seed)) * u_ring_opacity;
+    // Light crossing the plane at a slant passes through more of the rings.
+    return pow(1.0 - a, 1.0 / max(abs(ln), 0.2));
 }
 """ + PACK_DETAIL + """void main() {
     vec3 n0 = normalize(v_normal);
@@ -583,6 +615,8 @@ vec3 spin_y(vec3 d, float a) {
     // Relief only on the day side: past the terminator a tilted normal would catch light it can't see.
     n = normalize(mix(n0, n, smoothstep(-0.12, 0.08, ndl)));
     vec3 col = shade(albedo, n, v_pos, 0.0, rough, emissive);
+    // The rings' shadow: the star's light is cut, the sky's fill is not.
+    col *= 0.12 + 0.88 * ring_light(v_pos, l);
     // Soft terminator and a little night-side scattering.
     float night = smoothstep(0.1, -0.25, ndl);
     col += u_atmo * 0.02 * night;
@@ -1252,11 +1286,14 @@ in vec2 in_pos;  // x = angle (0..1), y = -1 inner / +1 outer
 uniform float u_radius;
 uniform float u_half_width;
 out float v_edge;
+out vec3 v_world;
 void main() {
     float a = in_pos.x * 6.2831853;
     float r = u_radius + in_pos.y * u_half_width;
     v_edge = in_pos.y;
-    gl_Position = u_vp * u_model * vec4(cos(a) * r, 0.0, sin(a) * r, 1.0);
+    vec4 wp = u_model * vec4(cos(a) * r, 0.0, sin(a) * r, 1.0);
+    v_world = wp.xyz;
+    gl_Position = u_vp * wp;
 }
 """
 
@@ -1274,20 +1311,35 @@ void main() {
 # Planetary rings: a flat annulus with procedural bands, lit from the star.
 DISC_FS = """
 #version 330 core
-""" + NOISE_TEX + """
+""" + NOISE_TEX + RING_PROFILE + """
 uniform vec4 u_color;
 uniform vec3 u_color2;
 uniform float u_seed;
 uniform vec3 u_light_color;
+uniform vec3 u_light_dir;
+uniform vec3 u_eye;
+uniform vec3 u_centre;         // the planet's centre
+uniform float u_planet_radius; // 0: no planet to shade the rings
+uniform vec3 u_normal;         // the ring plane's normal
 in float v_edge;
+in vec3 v_world;
 out vec4 f_color;
 void main() {
     float t = v_edge * 0.5 + 0.5;
-    float bands = vnoise(vec3(t * 40.0, u_seed, 0.0)) * 0.6 + vnoise(vec3(t * 140.0, u_seed, 1.0)) * 0.4;
-    float gap = smoothstep(0.015, 0.03, abs(t - 0.62)) * (0.6 + 0.4 * smoothstep(0.01, 0.025, abs(t - 0.3)));
-    float a = smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.85, t) * (0.15 + 0.75 * bands * bands) * gap;
+    float bands = ring_bands(t, u_seed);
+    float a = ring_alpha(t, bands);
     vec3 c = mix(u_color.rgb, u_color2, bands) * u_light_color * 0.32;
-    f_color = vec4(c, a * u_color.a);
+    vec3 l = normalize(u_light_dir);
+    // The planet's shadow across the rings: does the way to the star pass through the planet?
+    vec3 oc = v_world - u_centre;
+    float along = dot(oc, l);
+    float miss = sqrt(max(dot(oc, oc) - along * along, 0.0));
+    float lit = along < 0.0 && u_planet_radius > 0.0 ? smoothstep(0.985, 1.03, miss / u_planet_radius) : 1.0;
+    // Seen from the side the star doesn't light, the rings show only what passes through them: the dense
+    // bands go dark and the thin ones glow.
+    bool lit_side = dot(l, u_normal) * dot(u_eye - v_world, u_normal) >= 0.0;
+    float through = lit_side ? 1.0 : 0.25 + 0.5 * (1.0 - bands * bands);
+    f_color = vec4(c * (0.04 + 0.96 * lit) * through, a * u_color.a);
 }
 """
 

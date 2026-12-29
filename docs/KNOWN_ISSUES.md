@@ -12,13 +12,13 @@ Roadmap numbers (`FE-…`) refer to `docs/DEVELOPMENT_ROADMAP.md`.
 | **A graphics test failed depending on what ran before it.** `test_grade_keeps_black_dark_and_cool` read a texture it had never filled, which is undefined in OpenGL. It failed in the full run on Mesa's nouveau driver and passed alone. | Reproduced in the baseline run (1 failed, 263 passed before the run stopped) | The test fills its texture with zeros |
 | **A star picked on the map looked different on every launch,** and unlike the same star in flight: its look was seeded with Python's `hash()` of a string, which changes per process. | Read | `scenes/navmap.py` uses the system's own seed |
 | **Two worker failures were silent.** A failed terrain or rock worker on the Moon was absorbed without a log line (the chunk was rebuilt on the main thread; the rocks were dropped). | Read | `gfx/lunar.py` logs both with the traceback |
+| **Ringed gas giants lost their rings in six-axis flight,** and in the galaxy view rings and planet cast no shadow on each other. | Read, then seen on the GPU | `sim/planet/rings.py` is the one definition for both views; the galaxy shaders draw both shadows (FE-004) |
 | **Ambience and interface sounds could not be set apart from effects.** | Feature gap | Two new volume settings; older configs keep their mix |
 
 ## Open: likely defects
 
 | # | Issue | Known by | Plan |
 | --- | --- | --- | --- |
-| 1 | **Ringed gas giants lose their rings on approach.** `sim/planet/system.py` builds the six-axis body without `rings`, while the galaxy view draws them. | Read | FE-004 |
 | 2 | **Rocks can paint over rings, atmospheres and coronas that are in front of them.** `Renderer.finish` draws the instanced rocks after the deferred transparents, which write no depth. | Read | FE-003 |
 | 3 | **Mission markers vanish with distance.** `SpaceWorld.mission_target_position` only searches the loaded 3×3 sectors, so the HUD marker of most missions disappears until you are close. The function's own description says so, so this is a limit rather than a slip: a fix needs missions to carry their target's galactic position (only rescues do). | Read | FE-012 |
 | 4 | **Fast ships can pass through small rocks in six-axis fields.** The rock test is an overlap at the end of the substep, not a sweep (rocks from 4 m, ship 6 m). | Read | FE-007 |
@@ -35,8 +35,9 @@ Roadmap numbers (`FE-…`) refer to `docs/DEVELOPMENT_ROADMAP.md`.
   driver (llvmpipe) works but is slow.
 - **Galaxies beyond the first are unreachable** in single player, although the generator can build them.
 - **No combat or NPC ships in six-axis flight.**
-- **In the galaxy view** atmospheres are a rim shell (no scattering), rings and planets do not shadow each
-  other, and only one star lights a body in a binary.
+- **In the galaxy view** atmospheres are a rim shell (no scattering), and only one star lights a body in a
+  binary. Moons and planets do not shadow each other there.
+- **Rings are drawn as one transparent sheet,** so the part passing in front of a bright planet is faint.
 - **Eclipses** are computed for the Earth and Moon only.
 - **Ship, station and rock shadows need the optional Vulkan ray tracer**, which is off by default.
 - **City lights** exist on Earth only.
