@@ -1293,7 +1293,8 @@ class Renderer:
                    tuple(c * 0.022 for c in plasma), (0.45, 0.4, 0.6), (0.34, 0.45, 0.68), (0.52, 0.4, 0.45),
                    tuple(c * 0.05 for c in light_color), (0.0, 0.0, 0.0)]
         uniforms = {
-            "u_centre": p, "u_radius": radius / unit, "u_unit": unit,  # (both already scaled with the star) "u_time": float(sim_time % 100000.0),
+            "u_centre": p, "u_radius": radius / unit, "u_unit": unit,  # (both already scaled with the star)
+            "u_time": float(sim_time % 100000.0),
             "u_reach": stellar.HELIO_REACH, "u_wind": (slow, fast), "u_rot": act.rotation,
             "u_light": stellar.LIGHT_SPEED_VIS / unit,
             "u_flare": (fstart, flare_root, fstrength, stellar.SEP_SPEED_VIS / unit),

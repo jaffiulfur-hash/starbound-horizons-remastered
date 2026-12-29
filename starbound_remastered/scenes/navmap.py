@@ -605,7 +605,7 @@ class NavMapScene(Scene):
         if picked is not None:
             p = (picked.x / SECTOR_SIZE, 0.0, picked.y / SECTOR_SIZE)
             star = STAR_CLASS_BY_CODE[picked.star_class]
-            r.star(p, world_size(view, p, 9.0), star.color, star.glow, hash(picked.id) & 0xFFFF)
+            r.star(p, world_size(view, p, 9.0), star.color, star.glow, picked.seed)  # the system's own seed: the star it shows in flight
         # Discovered points of interest, up close.
         if level == 3:
             sx0, sy0, sx1, sy1 = self.visible_sectors()

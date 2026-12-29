@@ -163,7 +163,7 @@ def test_glossy_highlights_roll_off(ctx) -> None:  # type: ignore[no-untyped-def
 
 def test_grade_keeps_black_dark_and_cool(ctx) -> None:  # type: ignore[no-untyped-def]
     prog = ctx.program(vertex_shader=shaders.FULLSCREEN_VS, fragment_shader=shaders.POST_FS)
-    black = ctx.texture((4, 4), 3, dtype="f4")
+    black = ctx.texture((4, 4), 3, data=bytes(4 * 4 * 3 * 4), dtype="f4")  # zeros: a new texture is undefined
     for unit, name in enumerate(("u_scene", "u_bloom", "u_flare_tex")):
         black.use(unit)
         prog[name].value = unit
