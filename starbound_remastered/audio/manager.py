@@ -15,8 +15,9 @@
   restart within ``MIN_REPEAT`` seconds. Effects can be panned (``play(name, volume, pan)``).
 * **Ambient loops** (engine, laser, hum, alarm, wind, scoop) play while a scene asks for them with
   :meth:`AudioManager.loop` each frame, and fade out when it stops asking.
-* **Volumes** come from the live config every frame (master x music or master x effects), so the
-  settings menu changes them at once.
+* **Volumes** come from the live config every frame, so the settings menu changes them at once: master
+  x music for the score, and master x the sound's own bus (effects, ambience or interface,
+  ``content.sounds``) for everything else. Dialogue follows the effects volume.
 """
 
 from __future__ import annotations
@@ -371,12 +372,21 @@ class AudioManager:
     def music_level(self) -> float:
         return self.config.master_volume * self.config.music_volume
 
+    def bus_level(self, bus: str) -> float:
+        """Master x the volume setting of one of ``content.sounds.BUSES``."""
+        return self.config.master_volume * getattr(self.config, f"{bus}_volume")
+
+    def level_of(self, name: str) -> float:
+        """The volume a sound plays at before its own level: its bus's setting x master."""
+        return self.bus_level(SOUNDS[name].bus)
+
     def play(self, name: str, volume: float = 1.0, pan: float = 0.0) -> pygame.mixer.Channel | None:
         """Start a sound effect, ``pan`` from -1 (left) to 1 (right); returns its channel (to stop it early),
         or ``None`` if it wasn't played (silent, not ready yet, played too recently, or every channel busy)."""
         if name not in SOUNDS:
             raise KeyError(f"unknown sound {name!r}")
-        if not self.available or self.sfx_level <= 0:
+        bus_level = self.level_of(name)
+        if not self.available or bus_level <= 0:
             return None
         now = time.monotonic()
         if now - self._last_played.get(name, -1.0) < MIN_REPEAT:
@@ -389,7 +399,7 @@ class AudioManager:
         if channel is None:
             return None
         self._last_played[name] = now
-        level = max(0.0, min(1.0, volume * self.sfx_level))
+        level = max(0.0, min(1.0, volume * bus_level))
         if pan:
             angle = (max(-1.0, min(1.0, pan)) + 1.0) * math.pi / 4.0
             channel.set_volume(min(1.0, level * math.cos(angle) * math.sqrt(2)),
@@ -452,7 +462,7 @@ class AudioManager:
             if level > 0.001 and sound is not None:
                 if not channel.get_busy():
                     channel.play(sound, loops=-1)
-                channel.set_volume(level * self.sfx_level)
+                channel.set_volume(level * self.level_of(name))
             elif channel.get_busy():
                 channel.stop()
         self._wanted_loops.clear()
