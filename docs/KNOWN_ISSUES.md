@@ -50,8 +50,24 @@ On 2026-12-29 the game ran on **Mesa's nouveau driver** (`NV197`, Mesa 25.0.7), 
 that `docs/performance.md` was measured with (620.70.10). Frame rates on the two are not comparable, and
 the test in the second row above only failed on nouveau. `nvidia-smi` is not installed.
 
+## Failing tests, on `main` too
+
+Three tests fail on this machine, identically on `main` and on the branch (checked in a clean worktree of
+`main`). All three draw on the GPU, and the driver prints `nvc0_program_upload: shader too large to fit in
+code space` while they run, so the likely cause is the nouveau driver, not the game. Not yet confirmed on
+NVIDIA's driver.
+
+- `tests/test_raytrace.py::test_a_rock_shades_the_ground_under_it[copying]`: no shadow is drawn.
+- `tests/test_raytrace.py::test_polished_metal_mirrors_what_is_beside_it[copying]`: no reflection is drawn.
+- `tests/test_texpack.py::test_generated_sets_tile_and_have_sane_normals`: the generated hull texture comes
+  back flat grey.
+
+The last one means the texture-pack generator may produce blank textures on nouveau without saying so.
+
 ## Test status
 
 Baseline on `main` (2026-12-29, Python 3.13, headless): the run stopped at its first failure after
-**263 passed, 1 failed, 12 skipped** (11 need `SBH_GL_SMOKE=1`, 1 is Windows-only). The figures after the
-fixes above are in the roadmap's FE-001 entry.
+**263 passed, 1 failed, 12 skipped** (11 need `SBH_GL_SMOKE=1`, 1 is Windows-only). That run stopped
+about a quarter of the way through the suite. The whole suite on the branch: **877 passed, 3 failed, 22
+skipped** in 6 min 10 s (the three above; the skips need `SBH_GL_SMOKE=1`, Windows, a voice model,
+`glslangValidator` or memory sharing between OpenGL and Vulkan).

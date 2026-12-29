@@ -33,7 +33,9 @@ in the code; see `docs/ARCHITECTURE.md`.
 
 - **Delivered:** `docs/ARCHITECTURE.md`, this file, `docs/KNOWN_ISSUES.md`, and an audit section in
   `docs/performance.md`.
-- **Baseline:** on `main`, 263 tests passed, 1 failed, 12 skipped before the run stopped at the failure.
+- **Baseline:** on `main`, the first run stopped at a failure a quarter of the way in (263 passed). The
+  whole suite on the branch: 877 passed, 3 failed, 22 skipped. The three fail identically on `main` and
+  point at the nouveau graphics driver (`docs/KNOWN_ISSUES.md`).
   The game launched on the real GPU (title, flight, settings, a star close up, the particle scanner, low
   Earth orbit: six of six smoke stages passed).
 - **Note:** the directive asks for `docs/PERFORMANCE.md`. `docs/performance.md` already exists, and two
