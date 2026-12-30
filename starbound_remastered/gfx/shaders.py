@@ -433,6 +433,53 @@ out vec4 f_color;
 """
 
 # Planets and moons: procedural surface from the profile, clouds, night side, lava glow.
+# The rings of procedural gas giants (``sim.planet.rings`` has the same envelope for six-axis flight): how much
+# light they stop at ``t`` across their span (0 inner edge, 1 outer), and their fine bands. Needs NOISE_TEX.
+RING_PROFILE = """
+float ring_bands(float t, float seed) {
+    return vnoise(vec3(t * 40.0, seed, 0.0)) * 0.6 + vnoise(vec3(t * 140.0, seed, 1.0)) * 0.4;
+}
+float ring_alpha(float t, float bands) {
+    if (t <= 0.0 || t >= 1.0) return 0.0;
+    float gap = smoothstep(0.015, 0.03, abs(t - 0.62)) * (0.6 + 0.4 * smoothstep(0.01, 0.025, abs(t - 0.3)));
+    return smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.85, t) * (0.15 + 0.75 * bands * bands) * gap;
+}
+"""
+
+# Night lights of the outposts on a world with a station in orbit (``starsystem.outpost_worlds``): a few
+# clusters at places set by the world's seed, in map space (+y the pole), so they turn with the ground and
+# are the same in the galaxy view and in six-axis flight. Needs NOISE_TEX.
+OUTPOST_SITES = 5
+OUTPOST_LIGHTS = """
+// (Whole-number hashing: exact on every driver, where the usual fract(sin()) hash gives different places
+// depending on whether the compiler folds it. The seed is a whole number below 1000.)
+float outpost_hash(float seed, int i, uint salt) {
+    uint x = uint(seed) * 31u + uint(i) * 7919u + salt;
+    x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
+    return float(x & 0xffffffu) / 16777216.0;
+}
+vec3 outpost_site(float seed, int i) {
+    float a = outpost_hash(seed, i, 11u) * 6.2831853;
+    float y = outpost_hash(seed, i, 23u) * 1.4 - 0.7;  // away from the poles
+    float r = sqrt(1.0 - y * y);
+    return vec3(r * cos(a), y, r * sin(a));
+}
+float outpost_lights(vec3 d, float seed) {
+    float reach = 0.0;
+    for (int i = 0; i < __SITES__; i++) {
+        // A settlement a few degrees across, each a different size, densest at its centre.
+        float size = 0.5 + outpost_hash(seed, i, 37u);
+        float c = dot(d, outpost_site(seed, i));
+        reach = max(reach, smoothstep(1.0 - 0.0032 * size, 1.0, c));
+    }
+    if (reach <= 0.0) return 0.0;
+    // Lit blocks and the dark ground between them: nearly solid at the centre, scattered specks at the edge.
+    float n = vnoise(d * 300.0) * 0.6 + vnoise(d * 900.0) * 0.4;
+    float bar = 1.0 - 0.62 * sqrt(reach);
+    return smoothstep(bar, bar + 0.1, n) * (0.35 + 0.65 * reach);
+}
+""".replace("__SITES__", str(OUTPOST_SITES))
+
 PLANET_VS = """
 #version 330 core
 uniform mat4 u_vp;
@@ -454,7 +501,7 @@ void main() {
 
 PLANET_FS = """
 #version 330 core
-""" + NOISE_TEX + LIGHTING + OCTA + """
+""" + NOISE_TEX + LIGHTING + OCTA + RING_PROFILE + OUTPOST_LIGHTS + """
 // Baked maps (gfx/planetmaps.py): sqrt(albedo) + roughness, relief gradient + lava glow, clouds.
 uniform sampler2D u_albedo_map;
 uniform sampler2D u_grad_map;
@@ -470,6 +517,15 @@ uniform mat3 u_spin;
 uniform sampler2DArray u_detail_lh;  // texture pack detail layers (units 2, 3): close-orbit surface detail
 uniform sampler2DArray u_detail_n;
 uniform float u_hd;
+// Rings, for the shadow they cast on the world: inner and outer radius (y = 0: no rings), the plane's
+// normal, the world's centre, the opacity of the densest ring and the bands' seed.
+uniform vec2 u_ring_span;
+uniform vec3 u_ring_normal;
+uniform vec3 u_ring_centre;
+uniform float u_ring_opacity;
+uniform float u_ring_seed;
+uniform float u_lights;        // outposts' night lights: their radiance (0: an empty world)
+uniform float u_lights_seed;
 in vec3 v_pos;
 in vec3 v_normal;
 in vec3 v_dir;
@@ -477,6 +533,18 @@ out vec4 f_color;
 vec3 spin_y(vec3 d, float a) {
     float c = cos(a), s = sin(a);
     return vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
+}
+// The share of the star's light that reaches p through the rings (1 without rings).
+float ring_light(vec3 p, vec3 l) {
+    if (u_ring_span.y <= 0.0) return 1.0;
+    float ln = dot(l, u_ring_normal);
+    if (abs(ln) < 1e-4) return 1.0;
+    float tr = dot(u_ring_centre - p, u_ring_normal) / ln;
+    if (tr <= 0.0) return 1.0;
+    float t = (length(p + l * tr - u_ring_centre) - u_ring_span.x) / (u_ring_span.y - u_ring_span.x);
+    float a = ring_alpha(t, ring_bands(t, u_ring_seed)) * u_ring_opacity;
+    // Light crossing the plane at a slant passes through more of the rings.
+    return pow(1.0 - a, 1.0 / max(abs(ln), 0.2));
 }
 """ + PACK_DETAIL + """void main() {
     vec3 n0 = normalize(v_normal);
@@ -494,12 +562,15 @@ vec3 spin_y(vec3 d, float a) {
     float rough = 0.85;
     vec3 n = n0;
     vec3 emissive = vec3(0.0);
+    float land = 1.0;   // 0 on open water (smooth in the map): nobody builds there
+    float cover = 0.0;  // cloud over this point
     if (u_map_size > 0.0) {
         vec2 uv = octa_encode(d);
         vec4 A = textureLod(u_albedo_map, uv, lod);
         vec4 G = textureLod(u_grad_map, uv, lod);
         albedo = A.rgb * A.rgb;
         rough = A.a;
+        land = step(0.3, rough);
         vec3 g = G.xyz * 2.0 - 1.0;
         if (u_hd > 0.5) {
             // The texture pack's globe-scale layer for this kind of world (orbit_*: 9 + kind), seen from
@@ -569,6 +640,7 @@ vec3 spin_y(vec3 d, float a) {
         if (u_clouds > 0.0) {
             vec3 dc = spin_y(d, u_time * 0.003);
             float c = textureLod(u_cloud_map, octa_encode(dc), lod - 1.0).r;
+            cover = c;
             // Cloud shadows: the cover a little way towards the sun.
             vec3 lp = u_spin * l;
             float cs = textureLod(u_cloud_map, octa_encode(normalize(dc + lp * 0.025)), lod).r;
@@ -583,9 +655,15 @@ vec3 spin_y(vec3 d, float a) {
     // Relief only on the day side: past the terminator a tilted normal would catch light it can't see.
     n = normalize(mix(n0, n, smoothstep(-0.12, 0.08, ndl)));
     vec3 col = shade(albedo, n, v_pos, 0.0, rough, emissive);
+    // The rings' shadow: the star's light is cut, the sky's fill is not.
+    col *= 0.12 + 0.88 * ring_light(v_pos, l);
     // Soft terminator and a little night-side scattering.
     float night = smoothstep(0.1, -0.25, ndl);
     col += u_atmo * 0.02 * night;
+    // Outposts under the station: warm lights after dark, dimmed by cloud.
+    if (u_lights > 0.0)
+        col += vec3(1.0, 0.72, 0.42) * u_lights * smoothstep(0.02, -0.12, ndl) * land * (1.0 - 0.75 * cover)
+               * outpost_lights(d, u_lights_seed);
     // The night side keeps a dim, cool silhouette from the light of the sky around it, never a hole.
     col += albedo * (u_sky_color * 0.45 + u_rim_color * 0.2) * night * u_paint;
     // Sunset band: where the light grazes through the air it reddens (stylised, gentle).
@@ -600,25 +678,71 @@ vec3 spin_y(vec3 d, float a) {
 """
 
 # Atmosphere shell: drawn additively on a slightly larger sphere, back faces culled.
+# The air of a world in the galaxy view: single scattering through a thin shell, marched along the view ray.
+# Each sample is lit by the star through the air above it (or not at all in the planet's shadow) and dimmed
+# on the way to the eye, so the limb is bright, the terminator reddens to the air's complementary colour, and
+# the night side is dark. The air's colour (``u_atmo``) is what it scatters most. Lengths are in planet radii.
+ATMO_SHELL = 1.045   # the shell's radius: where the air ends, as drawn (the mesh is this size)
+ATMO_SAMPLES = 8
 ATMO_FS = """
 #version 330 core
 uniform vec3 u_light_dir;
+uniform vec3 u_light_color;
 uniform vec3 u_eye;
 uniform vec3 u_atmo;
 uniform float u_density;
+uniform vec3 u_centre;
+uniform float u_planet_radius;
 in vec3 v_pos;
-in vec3 v_normal;
-in vec3 v_dir;
 out vec4 f_color;
-void main() {
-    vec3 n = normalize(v_normal);
-    vec3 v = normalize(u_eye - v_pos);
-    float ndv = max(dot(n, v), 0.0);
-    float lit = smoothstep(-0.35, 0.5, dot(n, normalize(u_light_dir)));
-    float glow = pow(1.0 - ndv, 4.0) * smoothstep(0.0, 0.18, ndv);
-    f_color = vec4(u_atmo * glow * lit * u_density * 2.2, 1.0);
+const float SHELL = __SHELL__;
+const float H = (SHELL - 1.0) * 0.22;   // scale height
+const int N = __SAMPLES__;
+// Air mass towards the star for a sample whose zenith angle has cosine mu (Kasten and Young's fit, which
+// stays finite at the horizon where 1/mu does not: 38 there). Past the horizon, where the fit ends, the light
+// comes through ever deeper air: twilight fades within a few degrees.
+float air_mass(float mu) {
+    if (mu < 0.0) return 38.0 * (1.0 - 60.0 * mu);
+    float deg = degrees(acos(min(mu, 1.0)));
+    return 1.0 / (mu + 0.50572 * pow(96.07995 - deg, -1.6364));
 }
-"""
+void main() {
+    vec3 o = (u_eye - u_centre) / u_planet_radius;
+    vec3 d = normalize(v_pos - u_eye);
+    vec3 l = normalize(u_light_dir);
+    // The stretch of the ray inside the shell, cut short where it meets the ground.
+    float b = dot(o, d), c = dot(o, o);
+    float shell = b * b - c + SHELL * SHELL;
+    if (shell <= 0.0) discard;
+    float t0 = max(-b - sqrt(shell), 0.0), t1 = -b + sqrt(shell);
+    float ground = b * b - c + 1.0;
+    if (ground > 0.0 && -b - sqrt(ground) > 0.0) t1 = -b - sqrt(ground);
+    if (t1 <= t0) discard;
+    // What the air scatters, per planet radius at the ground: its colour, with a vertical optical depth of
+    // 0.2 x density in its strongest channel.
+    vec3 sigma = u_atmo / max(max(u_atmo.r, u_atmo.g), max(u_atmo.b, 1e-4)) * (0.2 * u_density / H);
+    float mu = dot(d, l);
+    float rayleigh = 0.0596831 * (1.0 + mu * mu);
+    float mie = 0.0795775 * 0.4375 / pow(1.5776 - 1.52 * mu, 1.5);   // Henyey-Greenstein, g = 0.76
+    float ds = (t1 - t0) / float(N);
+    vec3 sum = vec3(0.0);
+    float tau_view = 0.0;
+    for (int i = 0; i < N; i++) {
+        vec3 p = o + d * (t0 + (float(i) + 0.5) * ds);
+        float r = length(p);
+        float dens = exp(-max(r - 1.0, 0.0) / H);
+        tau_view += dens * ds * 0.5;
+        // In the planet's shadow? (The way to the star passes within one radius of the centre.)
+        float pl = dot(p, l);
+        float lit = pl >= 0.0 ? 1.0 : smoothstep(0.985, 1.02, sqrt(max(r * r - pl * pl, 0.0)));
+        float tau_sun = dens * H * air_mass(pl / r);
+        sum += dens * lit * exp(-sigma * (tau_view + tau_sun)) * ds;
+        tau_view += dens * ds * 0.5;
+    }
+    vec3 col = sum * (sigma * rayleigh + vec3(0.04 * u_density / H) * mie) * u_light_color * 4.0;
+    f_color = vec4(col, 1.0);
+}
+""".replace("__SHELL__", str(ATMO_SHELL)).replace("__SAMPLES__", str(ATMO_SAMPLES))
 
 # Stars: ``gfx.starfx`` (photosphere, halo and particles).
 
@@ -1252,11 +1376,14 @@ in vec2 in_pos;  // x = angle (0..1), y = -1 inner / +1 outer
 uniform float u_radius;
 uniform float u_half_width;
 out float v_edge;
+out vec3 v_world;
 void main() {
     float a = in_pos.x * 6.2831853;
     float r = u_radius + in_pos.y * u_half_width;
     v_edge = in_pos.y;
-    gl_Position = u_vp * u_model * vec4(cos(a) * r, 0.0, sin(a) * r, 1.0);
+    vec4 wp = u_model * vec4(cos(a) * r, 0.0, sin(a) * r, 1.0);
+    v_world = wp.xyz;
+    gl_Position = u_vp * wp;
 }
 """
 
@@ -1274,20 +1401,35 @@ void main() {
 # Planetary rings: a flat annulus with procedural bands, lit from the star.
 DISC_FS = """
 #version 330 core
-""" + NOISE_TEX + """
+""" + NOISE_TEX + RING_PROFILE + """
 uniform vec4 u_color;
 uniform vec3 u_color2;
 uniform float u_seed;
 uniform vec3 u_light_color;
+uniform vec3 u_light_dir;
+uniform vec3 u_eye;
+uniform vec3 u_centre;         // the planet's centre
+uniform float u_planet_radius; // 0: no planet to shade the rings
+uniform vec3 u_normal;         // the ring plane's normal
 in float v_edge;
+in vec3 v_world;
 out vec4 f_color;
 void main() {
     float t = v_edge * 0.5 + 0.5;
-    float bands = vnoise(vec3(t * 40.0, u_seed, 0.0)) * 0.6 + vnoise(vec3(t * 140.0, u_seed, 1.0)) * 0.4;
-    float gap = smoothstep(0.015, 0.03, abs(t - 0.62)) * (0.6 + 0.4 * smoothstep(0.01, 0.025, abs(t - 0.3)));
-    float a = smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.85, t) * (0.15 + 0.75 * bands * bands) * gap;
+    float bands = ring_bands(t, u_seed);
+    float a = ring_alpha(t, bands);
     vec3 c = mix(u_color.rgb, u_color2, bands) * u_light_color * 0.32;
-    f_color = vec4(c, a * u_color.a);
+    vec3 l = normalize(u_light_dir);
+    // The planet's shadow across the rings: does the way to the star pass through the planet?
+    vec3 oc = v_world - u_centre;
+    float along = dot(oc, l);
+    float miss = sqrt(max(dot(oc, oc) - along * along, 0.0));
+    float lit = along < 0.0 && u_planet_radius > 0.0 ? smoothstep(0.985, 1.03, miss / u_planet_radius) : 1.0;
+    // Seen from the side the star doesn't light, the rings show only what passes through them: the dense
+    // bands go dark and the thin ones glow.
+    bool lit_side = dot(l, u_normal) * dot(u_eye - v_world, u_normal) >= 0.0;
+    float through = lit_side ? 1.0 : 0.25 + 0.5 * (1.0 - bands * bands);
+    f_color = vec4(c * (0.04 + 0.96 * lit) * through, a * u_color.a);
 }
 """
 

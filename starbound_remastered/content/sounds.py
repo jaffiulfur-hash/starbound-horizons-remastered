@@ -22,6 +22,21 @@ class SoundDef:
     name: str
     design: Callable[[], np.ndarray]  # stereo float32 at dsp.SR
     loop: bool = False
+    bus: str = "sfx"  # which volume setting it follows: one of ``BUSES``
+
+
+#: The volume settings a sound can follow (each scaled by the master volume). Music has its own.
+BUSES: tuple[str, ...] = ("sfx", "ambience", "ui")
+#: Interface feedback: menu movement, choices, refusals and the till.
+UI_SOUNDS: frozenset[str] = frozenset({"ui_move", "ui_select", "ui_back", "ui_error", "coin"})
+#: The background of a place: the ship's interior, the wind outside, the suit round your head. What the ship
+#: or pilot *does* (engine, thrusters, laser, scoop, alarm) is an effect.
+AMBIENCE_SOUNDS: frozenset[str] = frozenset({"hum", "wind", "creak", "lifesupport", "breath", "breath_hard",
+                                             "suit_fan"})
+
+
+def _bus(name: str) -> str:
+    return "ui" if name in UI_SOUNDS else "ambience" if name in AMBIENCE_SOUNDS else "sfx"
 
 
 def _defs() -> tuple[SoundDef, ...]:
@@ -32,8 +47,8 @@ def _defs() -> tuple[SoundDef, ...]:
                  "step", "sample", "suit_step", "suit_move", "suit_alarm", "radio", "sensor", "sensor_big")
     loops = ("engine", "laser", "hum", "alarm", "wind", "scoop", "rcs", "creak", "lifesupport", "breath",
              "breath_hard", "suit_fan")
-    return (tuple(SoundDef(name, getattr(sfx, name)) for name in one_shots)
-            + tuple(SoundDef(name, getattr(sfx, f"loop_{name}"), loop=True) for name in loops))
+    return (tuple(SoundDef(name, getattr(sfx, name), bus=_bus(name)) for name in one_shots)
+            + tuple(SoundDef(name, getattr(sfx, f"loop_{name}"), loop=True, bus=_bus(name)) for name in loops))
 
 
 SOUND_LIST: tuple[SoundDef, ...] = _defs()

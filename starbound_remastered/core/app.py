@@ -23,7 +23,7 @@ import pygame
 
 from starbound_remastered import GAME_TITLE, __version__
 from starbound_remastered.audio.manager import AudioManager
-from starbound_remastered.core import gpu
+from starbound_remastered.core import devtools, gpu
 from starbound_remastered.net.updates import Updater
 from starbound_remastered.core.config import Config, config_path, save_config
 from starbound_remastered.core.input import InputMap, InputState
@@ -83,7 +83,7 @@ class Frame:
 class App:
     def __init__(self, config: Config, data_dir: Path, seed: int | None = None, save_config_on_exit: bool = True,
                  sound: bool = True, platform: Platform | None = None, headless: bool = False,
-                 legacy_dir: Path | None = None) -> None:
+                 legacy_dir: Path | None = None, dev: bool = False) -> None:
         self.platform = platform if platform is not None else current_platform()
         self.lifecycle = Lifecycle()
         self.config = config
@@ -96,6 +96,8 @@ class App:
         self.minimized = False
         self.focused = True
         self.show_debug = config.display.show_fps
+        #: Developer tools (``--dev`` or ``SBH_DEV=1``): ``None`` in a normal run (core/devtools.py).
+        self.dev: devtools.DevTools | None = devtools.DevTools() if dev or devtools.enabled_by_environment() else None
         self.timestep = FixedTimestep(step=1.0 / SIM_HZ)
         self.scenes = SceneManager()
         self.input_map: InputMap | None = None
@@ -244,6 +246,8 @@ class App:
             self._discard_elapsed = False
             frame_seconds = min(frame_seconds, self.timestep.step)
         self.stats.record(frame_seconds)
+        if self.dev is not None:
+            self.dev.record(frame_seconds, sample_memory=self.show_debug)
         self.stats.frames += 1
         self.process_events()
         # Scene changes asked for by input happen before any update: a scene that asked to close is never
@@ -253,7 +257,7 @@ class App:
         if self.net is not None:
             self.net.tick()  # every frame, whichever scene is showing: keeps the connection alive
         t0 = time.perf_counter()
-        steps = self.timestep.advance(frame_seconds)
+        steps = self.timestep.advance(frame_seconds) if self.dev is None else self.dev.steps(self.timestep, frame_seconds)
         for _ in range(steps):
             self.scenes.update(self.timestep.step)
             self.time += self.timestep.step
@@ -320,6 +324,9 @@ class App:
             self.scenes.handle_event(event)  # typed text, for text boxes (login, chat)
             return
         if etype not in (pygame.KEYDOWN, pygame.KEYUP):
+            return
+        if etype == pygame.KEYDOWN and self.dev is not None and self.dev.handle_key(event.key):
+            log.info("Developer tools: simulation %s", "paused" if self.dev.paused else "running")
             return
         if etype == pygame.KEYDOWN and self.scenes.handle_event(event):
             return
@@ -394,8 +401,13 @@ class App:
                  r.gpu.summary() if r is not None else "headless"]
         top = self.scenes.top
         extra = top.diagnostics() if top is not None and hasattr(top, "diagnostics") else []
+        if self.dev is not None:
+            extra = [*extra, *self.dev.lines()]
         x, y = c.px(16), c.height - c.px(16) - c.px(22) * (len(lines) + len(extra))
         panel = pygame.Rect(x - c.px(8), y - c.px(8), c.px(640), c.px(22) * (len(lines) + len(extra)) + c.px(16))
         c.fill_rect(panel, (0, 0, 0), 150, radius=6)
         for i, line in enumerate(lines + list(extra)):
             c.text(line, (x, y + i * c.px(22)), 15, UI["good"] if i == 0 else UI["text"], "condensed")
+        if self.dev is not None:
+            graph = pygame.Rect(panel.left, panel.top - c.px(8) - c.px(96), panel.width, c.px(96))
+            self.dev.draw_graph(c, graph, UI["good"], UI["warning"], UI["danger"], UI["text"])

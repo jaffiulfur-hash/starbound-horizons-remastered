@@ -328,11 +328,14 @@ class DisplayConfig:
 
 @dataclass
 class AudioConfig:
-    """Volume levels, 0-1: effects and music are each scaled by the master volume (SH-018)."""
+    """Volume levels, 0-1: music, effects, ambience and the interface are each scaled by the master volume
+    (SH-018; ambience and interface since 1.16). ``content.sounds`` says which sound follows which."""
 
     master_volume: float = 0.8
     music_volume: float = 0.6
     sfx_volume: float = 0.8
+    ambience_volume: float = 0.8
+    ui_volume: float = 0.8
     #: Sound in vacuum (SHR-019): "realistic" hears only what reaches the ship or suit through its structure
     #: (and the cockpit's sensor tones for what happens outside); "cinematic" hears everything, as in 1.4.
     vacuum: str = "realistic"
@@ -400,6 +403,13 @@ class Config:
             return cfg
         _load_section(cfg.display, data.get("display"), _DISPLAY_RULES)
         _load_section(cfg.audio, data.get("audio"), _AUDIO_RULES)
+        audio = data.get("audio")
+        if isinstance(audio, dict) and "sfx_volume" in audio:
+            # A config from before the ambience and interface volumes: they were part of the effects volume,
+            # so they start where the player had set it and the mix doesn't change.
+            for key in ("ambience_volume", "ui_volume"):
+                if key not in audio:
+                    setattr(cfg.audio, key, cfg.audio.sfx_volume)
         gameplay = data.get("gameplay")
         if isinstance(gameplay, dict):
             cfg.gameplay.touch_layout = _load_touch_layout(gameplay.get("touch_layout"))
@@ -462,6 +472,8 @@ _AUDIO_RULES: dict[str, Rule] = {
     "master_volume": Rule(float, range=(0.0, 1.0)),
     "music_volume": Rule(float, range=(0.0, 1.0)),
     "sfx_volume": Rule(float, range=(0.0, 1.0)),
+    "ambience_volume": Rule(float, range=(0.0, 1.0)),
+    "ui_volume": Rule(float, range=(0.0, 1.0)),
     "vacuum": Rule(str, choices=VACUUM_MODES),
 }
 _GAMEPLAY_RULES: dict[str, Rule] = {

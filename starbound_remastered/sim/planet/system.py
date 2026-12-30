@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 from pygame.math import Vector2
 
+from starbound_remastered.sim.planet import rings
 from starbound_remastered.core.units import AU, G, SOLAR_LUMINOSITY, SOLAR_RADIUS
 from starbound_remastered.sim.sol.bodies import BY_ID, Atmosphere, Body, Rotation
 
@@ -141,6 +142,7 @@ class GalaxyBody:
     tilt: float
     seed: int
     fixed: tuple[float, float, float] | None = None  # a rogue planet: where it is (ecliptic, about the frame)
+    lights: bool = False  # outposts on the ground: night lights (``SystemContents.outpost_worlds``)
 
 
 @dataclass
@@ -200,13 +202,16 @@ def _world_body(bid: str, gbody, profile, radius: float, gm: float, kind: str, p
     albedo = 0.3 if profile.planet_type not in ("frozen", "oceanic") else 0.45
     v10 = -26.74 - 2.5 * math.log10(albedo * (radius / AU) ** 2)
     w_rate = -360.0 / (period / 86_400.0) if period else 0.0
-    facts = (("Type", profile.type_label), ("Surface gravity", f"{profile.gravity:.2f} g"),
+    from starbound_remastered.sim.scale import mass_label
+
+    facts = (("Type", profile.type_label), ("Mass", mass_label(gm / G)), ("Surface gravity", f"{profile.gravity:.2f} g"),
              ("Mean temperature", f"{profile.temperature_c} °C"), ("Atmosphere", profile.atmosphere.label))
     mat = "galaxy" if profile.planet_type != "gaseous" else "galaxy-gas"
+    ringed = rings.design(gbody.seed, radius) if getattr(profile, "has_rings", False) else None
     return Body(bid, gbody.name, kind, gm, gm / G, radius, radius, gm / (radius * radius), period / 3600.0,
                 math.degrees(tilt_of(gbody.seed)), Rotation(0.0, 90.0, 0.0, w_rate, model="galaxy"), albedo, v10,
                 profile.type_label, air, None, parent=parent, temperature=profile.temperature, material=mat,
-                facts=facts, system=system_id)
+                facts=facts, system=system_id, rings=ringed)
 
 
 def register_system(galaxy_system, contents) -> str:  # type: ignore[no-untyped-def]
@@ -233,6 +238,7 @@ def register_system(galaxy_system, contents) -> str:  # type: ignore[no-untyped-
     gsys.movers[star_id] = GalaxyBody(None, 0.0, 0)
     ids = [star_id]
     bodies = [star_body]
+    settled = contents.outpost_worlds()
     for planet in contents.planets:
         if planet.profile is None:
             continue
@@ -242,7 +248,7 @@ def register_system(galaxy_system, contents) -> str:  # type: ignore[no-untyped-
                          rotation_period(planet))
         bodies.append(pb)
         ids.append(pid)
-        gsys.movers[pid] = GalaxyBody(planet, tilt_of(planet.seed), planet.seed)
+        gsys.movers[pid] = GalaxyBody(planet, tilt_of(planet.seed), planet.seed, lights=planet.id in settled)
         for moon in planet.moons:
             if moon.profile is None:
                 continue

@@ -310,6 +310,10 @@ def test_settings_audio_gameplay_defaults_and_save(app: App) -> None:
     assert a.music_volume == pytest.approx(0.4)
     adjust(scene, "master_volume", "ui_right", "ui_right", "ui_right")
     assert a.master_volume == pytest.approx(1.0)
+    adjust(scene, "ambience_volume", "ui_left")
+    adjust(scene, "ui_volume", "ui_left", "ui_left", "ui_left")
+    assert a.ambience_volume == pytest.approx(0.7) and a.ui_volume == pytest.approx(0.5)
+    assert a.sfx_volume == pytest.approx(0.8)  # each has its own setting
     scene.handle_action("ui_back")
     open_section(scene, "gameplay")
     adjust(scene, "camera_lookahead", "ui_right")

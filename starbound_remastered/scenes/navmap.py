@@ -23,6 +23,7 @@ Mouse: click a star or a body to select it, drag with the right button to pan.
 from __future__ import annotations
 
 import math
+import zlib
 from typing import Any
 
 import pygame
@@ -98,6 +99,14 @@ def _held(key: int) -> bool:
         return bool(pygame.key.get_pressed()[key])
     except (pygame.error, IndexError):
         return False
+
+
+def star_seed(nav, summary) -> int:  # type: ignore[no-untyped-def]
+    """The seed a charted system's star is drawn from: the system's own, so the map shows the star that flight
+    does and the same one every time the game is started (a summary carries no seed, and Python's ``hash`` of
+    its id changes with every process)."""
+    system = nav.find_system(summary.id)
+    return system.seed if system is not None else zlib.crc32(summary.id.encode())
 
 
 class NavMapScene(Scene):
@@ -605,7 +614,7 @@ class NavMapScene(Scene):
         if picked is not None:
             p = (picked.x / SECTOR_SIZE, 0.0, picked.y / SECTOR_SIZE)
             star = STAR_CLASS_BY_CODE[picked.star_class]
-            r.star(p, world_size(view, p, 9.0), star.color, star.glow, hash(picked.id) & 0xFFFF)
+            r.star(p, world_size(view, p, 9.0), star.color, star.glow, star_seed(nav, picked))
         # Discovered points of interest, up close.
         if level == 3:
             sx0, sy0, sx1, sy1 = self.visible_sectors()
@@ -708,6 +717,7 @@ class NavMapScene(Scene):
         light_col = linear(lerp_color(PALETTE[star.info.color], PALETTE["white"], 0.6), 3.2)
         selected = self.system_bodies()[self.body_index][1]
         origin = mathx.translate(0.0, 0.0, 0.0)
+        settled = contents.outpost_worlds()
         for planet in contents.planets:
             mine = planet is selected or any(m is selected for m in planet.moons)
             r.ring(origin, planet.orbit.radius * k, world_size(view, (planet.orbit.radius * k, 0, 0), 2.0) * 0.5,
@@ -742,7 +752,7 @@ class NavMapScene(Scene):
                 profile = body.profile
                 if profile is not None:
                     r.planet(profile, body.seed, vis, p, rotation_angle(body, self.world.elapsed),
-                             0.25 + (body.seed % 5) * 0.06)
+                             0.25 + (body.seed % 5) * 0.06, lights=body.id in settled)
                 else:
                     r.glow(p, vis * 2.0, linear("silver"), 1.5)
             if body is selected:

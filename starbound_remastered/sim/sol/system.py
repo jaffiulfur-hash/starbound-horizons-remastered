@@ -229,6 +229,60 @@ def _disc_overlap(r1: float, r2: float, d: float) -> float:
     return (a1 + a2 - k) / (math.pi * r1 * r1)
 
 
+_FAMILY: dict[str, tuple[str, ...]] = {}
+_FAMILY_SIZE = 0  # len(BY_ID) the cache was built for (galaxy systems register bodies as they are entered)
+
+
+def family(body_id: str) -> tuple[str, ...]:
+    """The bodies near enough to eclipse ``body_id``: the planet it orbits, its moons, and its sister moons
+    (never stars or asteroid fields)."""
+    global _FAMILY_SIZE
+    if _FAMILY_SIZE != len(BY_ID):
+        _FAMILY.clear()
+        _FAMILY_SIZE = len(BY_ID)
+    found = _FAMILY.get(body_id)
+    if found is None:
+        b = BY_ID[body_id]
+        parent = BY_ID.get(b.parent)
+        around_planet = parent is not None and not parent.stellar
+        found = tuple(k for k, o in BY_ID.items()
+                      if k != body_id and not o.stellar and not o.field and o.system == b.system
+                      and (o.parent == body_id or (around_planet and (k == b.parent or o.parent == b.parent))))
+        _FAMILY[body_id] = found
+    return found
+
+
+def shadow_casters(body_id: str, places: dict[str, tuple[Vec3, Vec3]], star_pos: Vec3, star_radius: float,
+                   limit: int = 4) -> list[str]:
+    """Which of a body's ``family`` have a shadow (umbra or penumbra) touching it now, lit from ``star_pos``;
+    the most central first, at most ``limit``. This is what an eclipse is: a moon's shadow on its planet, a
+    planet's on its moon, one moon's on another."""
+    if body_id not in places:
+        return []
+    pos = places[body_id][0]
+    sx, sy, sz = star_pos[0] - pos[0], star_pos[1] - pos[1], star_pos[2] - pos[2]
+    sun_dist = math.sqrt(sx * sx + sy * sy + sz * sz)
+    if sun_dist <= 0.0:
+        return []
+    sx, sy, sz = sx / sun_dist, sy / sun_dist, sz / sun_dist
+    radius = BY_ID[body_id].radius
+    spread = star_radius / sun_dist  # the penumbra widens by this much per metre behind the caster
+    found = []
+    for k in family(body_id):
+        if k not in places:
+            continue
+        p = places[k][0]
+        dx, dy, dz = p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]
+        along = dx * sx + dy * sy + dz * sz
+        if along <= 0.0 or along >= sun_dist:
+            continue  # behind the body as the star sees it, or beyond the star
+        miss = math.sqrt(max(0.0, dx * dx + dy * dy + dz * dz - along * along))
+        if miss < radius + BY_ID[k].radius + along * spread:
+            found.append((miss, k))
+    found.sort()
+    return [k for _, k in found[:limit]]
+
+
 def sunlit_fraction(pos: Vec3, places: dict[str, tuple[Vec3, Vec3]], occluders: Iterable[str] | None = None,
                     star: str = "sun") -> float:
     """The share of a star's disc visible from ``pos`` (1: full light, 0: total eclipse)."""

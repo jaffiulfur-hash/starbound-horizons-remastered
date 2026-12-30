@@ -40,6 +40,7 @@ from starbound_remastered.gfx.renderer import NOISE3D_UNIT, Renderer, set_unifor
 from starbound_remastered.gfx.solmaps import WORLDS, SolAtlas
 from starbound_remastered.sim import astro, sky, stellar
 from starbound_remastered.sim.sol import ephemeris, geography
+from starbound_remastered.sim.sol.system import shadow_casters
 from starbound_remastered.sim.sol.bodies import BY_ID, Body
 from starbound_remastered.sim.sol.flight import Quat, qrotate
 from starbound_remastered.ui.theme import linear
@@ -78,8 +79,6 @@ CLOUD_TOPS = {"venus": 70_000.0}
 
 #: The giants' blue scattering above their clouds as the eye sees it: their own haze hides most of it.
 LIMB_HAZE = {"gas giant": 0.25, "ice giant": 0.35, "venus": 0.3}
-#: Shadows each body can receive from others (the main eclipse pairs and the giants' rings' planets).
-OCCLUDERS = {"earth": ("moon",), "moon": ("earth",)}
 
 
 def _r(v) -> tuple[float, float, float]:  # type: ignore[no-untyped-def]
@@ -516,7 +515,7 @@ class SolView:
             "u_tint": TINTS.get(b.id, (1.0, 1.0, 1.0)), "u_time": float(t % 1.0e6),
             "u_px": view.size[1] * 0.5 / tan,
             "u_opacity": _smooth(DISC_FADE[0], DISC_FADE[1], d.radius_px), "u_surface_offset": surface_offset,
-            "u_city": CITY_LIGHTS * self.exposure, "u_maps": 0,
+            "u_city": CITY_LIGHTS * self.exposure, "u_maps": 0, "u_glights": 0.0,
             "u_polar_light": AURORA.get(b.id, 0.0) * self.exposure ** 0.5,
             "u_flash": LIGHTNING.get(b.id, 0.0) * self.exposure ** 0.5,
         }
@@ -565,9 +564,8 @@ class SolView:
             uniforms.update({"u_gmap": GALAXY_UNITS[0], "u_ggrad": GALAXY_UNITS[1], "u_gcloud": GALAXY_UNITS[2]})
         occ = array("f")
         count = 0
-        for other in OCCLUDERS.get(b.id, ()):
-            if other not in places:
-                continue
+        # Eclipses: every body of its family whose shadow touches this one now (``sim.sol.system``).
+        for other in shadow_casters(b.id, places, star_pos, star_radius, solshaders.MAX_OCCLUDERS):
             op = places[other][0]
             orel = (op[0] - pos[0], op[1] - pos[1], op[2] - pos[2])
             occ.extend((*(_dot(axes[i], orel) for i in range(3)), BY_ID[other].radius))
@@ -608,7 +606,9 @@ class SolView:
         (maps.clouds or self._blank).use(GALAXY_UNITS[2])
         return {"u_material": 7, "u_gmap": GALAXY_UNITS[0], "u_ggrad": GALAXY_UNITS[1], "u_gcloud": GALAXY_UNITS[2],
                 "u_gsize": float(maps.size), "u_gclouds": 1 if maps.clouds is not None else 0,
-                "u_glava": 0.03 * E_1AU * self.exposure, "u_albedo": 1.0, "u_tint": (1.0, 1.0, 1.0)}
+                "u_glava": 0.03 * E_1AU * self.exposure, "u_albedo": 1.0, "u_tint": (1.0, 1.0, 1.0),
+                "u_glights": CITY_LIGHTS * self.exposure if mover.lights else 0.0,  # type: ignore[union-attr]
+                "u_glights_seed": float(mover.seed % 1000)}  # type: ignore[union-attr]
 
     def _scissor(self, view: FrameView, d: BodyDraw) -> tuple[int, int, int, int] | None:
         """The screen rectangle a body (with its air and rings) can cover, or None when off screen."""

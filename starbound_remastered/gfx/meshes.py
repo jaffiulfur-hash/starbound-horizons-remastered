@@ -410,6 +410,60 @@ HOSTILE_STYLES = {
 }
 
 
+#: Paint for the ships of the traffic (``sim.traffic``): (hull, trim) pairs; a ship's name picks one.
+TRAFFIC_LIVERIES = (((196, 188, 170), (170, 80, 50)), ((150, 164, 176), (60, 110, 150)),
+                    ((176, 170, 120), (70, 70, 76)), ((206, 208, 212), (50, 130, 110)),
+                    ((140, 132, 126), (190, 150, 60)), ((168, 180, 160), (110, 60, 110)))
+
+
+def traffic_ship(class_id: str, livery: int = 0) -> MeshData:
+    """Working ships, nose along +X, about 18 units long like the hostile ships. Freighters: a spine of cargo
+    boxes behind a small bridge. Shuttles: a rounded cabin with stub wings. Survey ships: a slim hull with a
+    dish and a sensor boom. Ore haulers: an open frame round three hoppers."""
+    body_c, trim_c = TRAFFIC_LIVERIES[livery % len(TRAFFIC_LIVERIES)]
+    body, trim, dark, glow = linear(body_c), linear(trim_c), linear((58, 60, 66)), linear((255, 190, 120))
+    mesh = MeshData()
+    if class_id == "freighter":
+        mesh.merge(box(15.0, 0.9, 0.9, dark, DARK_METAL).moved(dx=-0.5))  # the spine
+        for i in range(4):  # containers, in two alternating paints
+            mesh.merge(box(2.9, 2.6, 4.4, trim if i % 2 else body, PAINT).moved(dx=-5.6 + i * 3.2))
+        mesh.merge(loft([(6.0, 0.3, 1.5, 1.9, 0.5), (8.0, 0.4, 1.3, 1.6, 0.4), (9.4, 0.3, 0.6, 0.9, 0.3)],
+                        10, body, PAINT, squareness=0.5))  # the bridge
+        mesh.merge(box(1.6, 2.2, 3.6, dark, DARK_METAL).moved(dx=-8.0))  # the drive block
+        for z in (-1.1, 1.1):
+            mesh.merge(cylinder(0.8, 0.4, 10, glow, GLOW).moved(dx=-9.2, dz=z))
+    elif class_id == "hauler":
+        for z in (-2.4, 2.4):  # the frame
+            mesh.merge(box(14.0, 0.5, 0.5, dark, DARK_METAL).moved(dx=-1.0, dz=z))
+        for i in range(3):  # the hoppers
+            mesh.merge(cylinder(2.0, 3.4, 10, trim, PAINT, r2=1.5).moved(dx=-6.6 + i * 4.0))
+        mesh.merge(box(3.0, 2.0, 3.0, body, PAINT).moved(dx=7.2, dy=0.3))  # the cab
+        mesh.merge(box(1.4, 2.4, 5.2, dark, DARK_METAL).moved(dx=-8.2))
+        for z in (-1.6, 1.6):
+            mesh.merge(cylinder(0.9, 0.4, 10, glow, GLOW).moved(dx=-9.3, dz=z))
+    elif class_id == "surveyor":
+        mesh.merge(loft([(-7, 0, 1.2, 1.5, 0.5), (-2, 0.1, 1.6, 1.8, 0.5), (4, 0.1, 1.2, 1.3, 0.4), (7, 0, 0.4, 0.5, 0.3)],
+                        14, body, PAINT, squareness=0.2))
+        mesh.merge(cylinder(0.14, 5.5, 6, dark, DARK_METAL).moved(dx=6.5))  # the sensor boom
+        mesh.merge(cylinder(2.4, 0.5, 14, trim, PAINT, r2=0.5).moved(dx=-2.6, dy=2.6))  # the dish
+        mesh.merge(box(0.3, 1.4, 0.3, dark, DARK_METAL).moved(dx=-2.4, dy=1.8))
+        for z in (-3.6, 3.6):  # solar panels
+            mesh.merge(box(3.0, 0.15, 4.2, trim, PAINT).moved(dx=-3.6, dz=z))
+        mesh.merge(cylinder(1.0, 0.4, 12, glow, GLOW).moved(dx=-7.4))
+    else:  # shuttle
+        mesh.merge(loft([(-6, 0, 1.8, 2.2, 0.6), (-1, 0.2, 2.2, 2.6, 0.6), (4, 0.2, 1.8, 2.2, 0.5), (7.5, 0, 0.7, 1.0, 0.3)],
+                        14, body, PAINT, squareness=0.45))
+        mesh.merge(box(7.0, 0.35, 0.5, trim, PAINT).moved(dx=0.0, dy=0.9, dz=2.5))  # the cheat line, each side
+        mesh.merge(box(7.0, 0.35, 0.5, trim, PAINT).moved(dx=0.0, dy=0.9, dz=-2.5))
+        for z in (-3.6, 3.6):  # stub wings
+            mesh.merge(box(3.2, 0.4, 3.0, body, PAINT).moved(dx=-3.6, dy=-0.4, dz=z))
+        mesh.merge(box(2.4, 2.0, 0.3, trim, PAINT).moved(dx=-4.8, dy=2.4))  # the fin
+        for z in (-1.0, 1.0):
+            mesh.merge(cylinder(0.8, 0.4, 10, glow, GLOW).moved(dx=-6.4, dz=z))
+    mesh.panels = 1.25
+    return mesh
+
+
 def hostile_ship(class_id: str, accent: tuple[int, int, int] | None = None) -> MeshData:
     """Raiders: angular, rust-red, forward prongs. Gunships: heavier, with turrets. Patrols: civil cutters."""
     mesh = _hostile_ship(class_id, accent)

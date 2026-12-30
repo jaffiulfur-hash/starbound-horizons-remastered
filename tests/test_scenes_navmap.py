@@ -284,3 +284,15 @@ def test_navmap_ignores_typed_text(app, game):
     mouse(app, pygame.TEXTINPUT, text="w")
     app.frame(DT)
     assert isinstance(app.scenes.top, NavMapScene)
+
+
+def test_a_charted_star_is_drawn_from_its_systems_seed(game):
+    """The map's summaries carry no seed: the picked star's look comes from the system itself, as in flight."""
+    from starbound_remastered.scenes.navmap import star_seed
+    from starbound_remastered.sim.navigation import SystemSummary
+
+    nav, home = game.world.nav, game.world.home
+    summary = SystemSummary(home.id, home.name, home.pos.x, home.pos.y, home.star.star_class)
+    assert not hasattr(summary, "seed") and star_seed(nav, summary) == home.seed
+    lost = SystemSummary("g9:0:0:s0", "Elsewhere", 0.0, 0.0, "G")  # not in this galaxy: still a stable seed
+    assert star_seed(nav, lost) == star_seed(nav, lost) > 0

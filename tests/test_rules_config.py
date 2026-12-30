@@ -112,3 +112,13 @@ def test_foot_and_flight_actions_may_share_a_key() -> None:
     # Jump on foot may share the mining laser's key, but not a walking key.
     assert rebind(bindings, "leap", 0, "f", exclusive_group("leap")) == []
     assert rebind(bindings, "leap", 0, "w", exclusive_group("leap")) == ["thrust"]
+
+
+def test_older_config_keeps_its_mix_when_the_new_volumes_arrive():
+    """A config from before the ambience and interface volumes had them inside the effects volume."""
+    old = Config.from_dict({"audio": {"master_volume": 0.9, "sfx_volume": 0.3}})
+    assert old.audio.ambience_volume == 0.3 and old.audio.ui_volume == 0.3
+    new = Config.from_dict({"audio": {"sfx_volume": 0.3, "ambience_volume": 0.7, "ui_volume": 0.0}})
+    assert new.audio.ambience_volume == 0.7 and new.audio.ui_volume == 0.0
+    assert Config.from_dict(new.to_dict()).audio == new.audio  # and they round-trip
+    assert Config.from_dict({"audio": {"ui_volume": 5}}).audio.ui_volume == 1.0  # clamped like the others

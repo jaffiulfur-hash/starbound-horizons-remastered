@@ -27,6 +27,7 @@ the lamps.
 
 from __future__ import annotations
 
+import logging
 import math
 import multiprocessing
 import os
@@ -43,6 +44,8 @@ from starbound_remastered.gfx.camera import FrameView
 from starbound_remastered.gfx.renderer import NOISE3D_UNIT, Renderer, set_uniform
 from starbound_remastered.sim.sol import terrain
 from starbound_remastered.sim.sol.terrain_jobs import _init_worker, chunk_indices, pack_chunk, pack_rocks
+
+log = logging.getLogger(__name__)
 
 MAX_LEVEL = 16
 N = terrain.CHUNK_QUADS
@@ -796,6 +799,7 @@ class LunarTerrain:
                 try:
                     self._ready.append(fut.result())
                 except Exception:  # noqa: BLE001 - a worker that died: build this one here
+                    log.warning("Terrain worker failed on chunk %s; building it on the main thread", key, exc_info=True)
                     self._ready.append(pack_chunk(key, self._job_surface))
         self._ready.sort(key=lambda item: item[0][1])
         budget = len(self._ready) if self.synchronous else UPLOADS_PER_FRAME
@@ -863,7 +867,8 @@ class LunarTerrain:
         if self._rock_job is not None and self._rock_job.done():
             try:
                 self._rocks = self._rock_job.result()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 - the ground is still drawn; only its loose rocks are missing
+                log.warning("Rock worker failed; this stretch of ground has no rocks", exc_info=True)
                 self._rocks = []
             self._rock_key = self._rock_job_key
             self._rock_job = None

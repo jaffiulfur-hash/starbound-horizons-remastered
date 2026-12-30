@@ -239,3 +239,30 @@ def test_manager_speaks_voice_lines_and_ducks_music(mixer_manager) -> None:  # t
     assert 0.0 <= m.mouth() <= 1.0
     m.stop_voice()
     assert not m.voice_playing
+
+
+def test_every_sound_has_a_bus_and_ambience_is_only_loops() -> None:
+    from starbound_remastered.content.sounds import AMBIENCE_SOUNDS, BUSES, LOOPS, SOUNDS, UI_SOUNDS
+
+    assert UI_SOUNDS <= set(SOUNDS) and AMBIENCE_SOUNDS <= LOOPS and not UI_SOUNDS & LOOPS
+    assert all(spec.bus in BUSES for spec in SOUNDS.values())
+    assert SOUNDS["ui_select"].bus == "ui" and SOUNDS["wind"].bus == "ambience" and SOUNDS["engine"].bus == "sfx"
+    assert all(hasattr(AudioConfig(), f"{bus}_volume") for bus in BUSES)
+
+
+def test_each_bus_follows_its_own_volume(mixer_manager) -> None:  # type: ignore[no-untyped-def]
+    m = mixer_manager
+    m.config.master_volume, m.config.sfx_volume, m.config.ambience_volume, m.config.ui_volume = 0.5, 1.0, 0.4, 0.0
+    assert m.level_of("explosion") == pytest.approx(0.5) and m.level_of("hum") == pytest.approx(0.2)
+    assert m.play("ui_select") is None and m.played == 0  # the interface is muted; effects are not
+    channel = m.play("explosion")
+    assert channel is not None and channel.get_volume() == pytest.approx(0.5, abs=0.01)
+    for _ in range(30):  # long enough for both loops to fade in
+        m.loop("hum")
+        m.loop("engine")
+        m.update(0.05)
+    hum = pygame.mixer.Channel(2 + sorted(LOOPS).index("hum"))
+    engine = pygame.mixer.Channel(2 + sorted(LOOPS).index("engine"))
+    assert hum.get_volume() == pytest.approx(0.2, abs=0.01) and engine.get_volume() == pytest.approx(0.5, abs=0.01)
+    m.config.ui_volume = 1.0
+    assert m.play("ui_select") is not None

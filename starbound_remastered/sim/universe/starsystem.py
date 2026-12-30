@@ -243,6 +243,14 @@ class SystemContents:
         yield from self.moons()
         yield from self.stations
 
+    def outpost_worlds(self) -> frozenset[str]:
+        """The ids of the worlds with outposts on the ground: every planet with a surface that has a station
+        in orbit. Their lights show on the night side (the stations' crews and the people they serve are the
+        only settled population in the game)."""
+        return frozenset(st.parent.id for st in self.stations
+                         if st.parent is not None and getattr(st.parent, "profile", None) is not None
+                         and st.parent.profile.planet_type != "gaseous")
+
     def body_count(self) -> int:
         return len(self.planets) + sum(len(p.moons) for p in self.planets) + len(self.stations) + \
             sum(len(b.rocks) for b in self.belts)

@@ -82,3 +82,4 @@ def distance(metres: float) -> str:
 def light_time(metres: float) -> float:
     """Seconds light takes to cross ``metres``."""
     return abs(metres) / C
+EARTH_MASS = 5.972_2e24               # kg (IAU 2015 nominal GM over G)

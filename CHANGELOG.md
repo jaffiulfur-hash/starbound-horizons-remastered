@@ -2,6 +2,42 @@
 
 All notable changes to Starbound Horizons Remastered. Released versions match `debian/changelog`.
 
+## Unreleased
+
+### Added
+- **Traffic at stations.** Freighters, shuttles, survey ships and ore haulers call at every station: they drop out
+  of cruise, brake in to a berth, load and unload, and burn away again, each named and labelled with what it is doing.
+  Freighters and haulers change the stock of the station's market as they come and go. Firing on one costs standing
+  with whoever owns the space, and the ship leaves at once. Traffic follows from the galaxy's seed and the clock, so
+  saves are unchanged.
+- **Ambience and interface volume** in Settings → Audio, beside master, music and effects. Ambience is the ship's
+  interior, life support, wind and the suit; interface is menu and trading sounds. Your current effects volume is
+  carried over to both.
+- **Developer tools** behind `--dev` (or `SBH_DEV=1`): a frame-time graph and memory figures in the F3 overlay,
+  simulation pause (F6) and single step (F7).
+- **Outposts' lights at night.** A world with solid ground and a station in orbit shows a few clusters of warm light on
+  its night side: in the galaxy, on the system map and in six-axis flight.
+- `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT_ROADMAP.md` and `docs/KNOWN_ISSUES.md`.
+
+### Changed
+- **Real air on worlds in the galaxy.** Atmospheres scatter the star's light instead of drawing an even rim: a bright
+  limb on the day side, a dark one at night, a thin lit crescent when the star is behind the world, and sunsets in the
+  air's complementary colour.
+- **The scan panel shows a world's radius and mass.**
+- **Ringed gas giants cast shadows.** In the galaxy the planet's shadow falls across its rings and the rings' shadow
+  across the planet, and rings seen from their unlit side are dimmer.
+- **Eclipses on every world.** In six-axis flight a planet's shadow now falls on its moons, a moon's on its planet and
+  on its sister moons, in any star system. Only the Earth and the Moon did this before.
+- Rings now lie in their planet's equator, parallel to its cloud bands (they were tilted on their own).
+
+### Fixed
+- **Ringed gas giants lost their rings** when seen in six-axis flight, from orbit round one of their moons or from
+  its surface. They keep them now, with the same extent, colours and gaps.
+- **The stellar wind stood still.** The particles streaming from every star (and the particle scanner's display) were
+  frozen and flare particles did not show: their clock was never set.
+- A star picked on the galaxy map looked different each time the game was started, and unlike the same star in flight.
+- A failed terrain or rock worker on the Moon is now logged.
+
 ## 1.15.0 — 2026-12-28
 
 ### Added

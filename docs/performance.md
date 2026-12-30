@@ -127,3 +127,24 @@ changes. It took the Sol route from 218 to 234 fps and the Moon route from 128 t
   then: the HUD rows of Phase 5, the deep-sky objects, and the heliosphere and population census.
 - **Not measured:** the Intel iGPU, and resolutions above 1080p in Phase 6. The 1.4.1 measurements at
   native panel resolution are in `docs/remaster.md`.
+
+## Audit of 1.15.0 (2026-12-29)
+
+Measured for the enhancement roadmap (`docs/DEVELOPMENT_ROADMAP.md`, FE-001) on the same laptop, but on
+**Mesa's open nouveau driver** (`NV197`, Mesa 25.0.7), which is what the desktop session was using that
+day, not NVIDIA's driver as above. **These rows cannot be compared with the tables above**; they are a
+baseline for later work measured on nouveau. Same command, 1920 × 1080, High, vsync off, 20 s a route.
+
+| Route | Mean fps | Median ms | p95 ms | p99 ms | GPU ms (median) |
+| --- | --- | --- | --- | --- | --- |
+| Galaxy | 142.7 | 7.00 | 8.75 | 13.0 | 6.66 |
+| Sol | 96.7 | 5.48 | 29.72 | 43.3 | 4.42 |
+
+- **On nouveau the GPU is the limit in the galaxy,** not Python: 6.7 ms of a 7.0 ms frame, against 1.9 ms
+  of 5.5 ms on NVIDIA's driver.
+- **Sol has long frames on nouveau** (p95 29.7 ms against 7.0 ms). The cause was not investigated; the
+  driver also prints `nvc0_program_upload: shader too large to fit in code space` during the run.
+- Nothing in the code was profiled or optimised in this audit. The open item is unchanged: the Sol HUD's
+  text, under "Not done" above.
+- With `--dev`, the F3 overlay now draws a frame-time graph with the median, 95th and 99th percentiles and
+  memory, which shows hitches that an averaged frame rate hides.

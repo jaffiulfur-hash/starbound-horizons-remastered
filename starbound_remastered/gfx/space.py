@@ -18,7 +18,7 @@ from starbound_remastered.content.asteroids import ASTEROID_CLASSES
 from starbound_remastered.core.rng import rng_for, unit_float
 from starbound_remastered.gfx import mathx, meshes, pilots, warpfx
 from starbound_remastered.gfx.camera import FrameView
-from starbound_remastered.sim import stellar
+from starbound_remastered.sim import stellar, traffic
 from starbound_remastered.sim.sky import ADAPT_MAX
 from starbound_remastered.gfx.renderer import Renderer
 from starbound_remastered.sim.mining import composition_for
@@ -217,6 +217,7 @@ class SpaceView:
                     if rock.id in rigged:
                         r.set_light(*self._light_at(lights, pos.x, pos.y))
                         self._rig(r, p, rock.radius, rock.seed, time)
+            settled = contents.outpost_worlds()
             for body in contents.solid_bodies():
                 pos = body.position(star_pos, sim_t)
                 p = rel(pos.x, pos.y)
@@ -234,7 +235,8 @@ class SpaceView:
                 profile = getattr(body, "profile", None)
                 if profile is not None:
                     # A real day: hours for planets, a month for tidally locked moons (sim time, so it pauses).
-                    r.planet(profile, body.seed, radius, p, rotation_angle(body, sim_t), 0.25 + (body.seed % 5) * 0.06)
+                    r.planet(profile, body.seed, radius, p, rotation_angle(body, sim_t), 0.25 + (body.seed % 5) * 0.06,
+                             lights=body.id in settled)
             # (The old map drew faint orbit lines near the ship. At real scale an orbit is hundreds of millions
             # of kilometres round and passes the ship as a straight line no wider than a float's error out
             # there, so orbits are shown on the system map instead.)
@@ -324,6 +326,33 @@ class SpaceView:
                     r.glow((p[0] - hx * d, p[1], p[2] - hz * d), (3.0 - i * 0.5) * scale, glow_c, 2.4 - i * 0.5)
             if enemy.since_hit < 0.2 and enemy.shield > 0:
                 r.shockwave(p, enemy.cls.radius + 5, linear("sky"), 2.0 * (1 - enemy.since_hit / 0.2))
+        # The traffic at stations (``sim.traffic``).
+        for craft in world.traffic.ships:
+            pos = craft.prev_pos.lerp(craft.pos, alpha)
+            p = rel(pos.x, pos.y)
+            cls = craft.call.cls
+            scale = cls.radius / 6.0
+            if craft.flash > 0:  # dropping out of cruise, or engaging it
+                r.glow(p, cls.radius * (2.0 + 4.0 * craft.flash), linear("sky"), 5.0 * craft.flash)
+            if not visible(p, cls.radius * 2.0):
+                continue
+            angle = craft.prev_angle + ((craft.angle - craft.prev_angle + math.pi) % (2 * math.pi) - math.pi) * alpha
+            paint = traffic.livery(craft.call)
+            mesh = r.model_mesh(("traffic", cls.id, paint % len(meshes.TRAFFIC_LIVERIES)),
+                                lambda k=cls.id, n=paint: meshes.traffic_ship(k, n))
+            r.set_light(*self._light_at(lights, pos.x, pos.y))
+            hit = 1.0 if craft.since_hit < 0.12 else 0.0
+            glow_c = linear((255, 190, 120))
+            r.model(mesh, mathx.model(*p, yaw=mathx.heading_to_yaw(angle), size=scale), emissive=glow_c,
+                    emissive_gain=3.0 if craft.thrusting else 0.25, wear=0.4, flash=hit * 0.6,
+                    flash_color=linear("sky"))
+            if craft.thrusting:
+                hx, hz = math.cos(angle), math.sin(angle)
+                for i in range(3):
+                    d = (9.5 + i * 2.6) * scale
+                    r.glow((p[0] - hx * d, p[1], p[2] - hz * d), (2.6 - i * 0.6) * scale, glow_c, 2.0 - i * 0.5)
+            if craft.since_hit < 0.25:
+                r.shockwave(p, cls.radius + 5, linear("sky"), 2.0 * (1 - craft.since_hit / 0.25))
         for bolt in combat.bolts:
             pos = bolt.pos - bolt.vel * dt * (1 - alpha)
             tail = pos - bolt.vel * 0.03
