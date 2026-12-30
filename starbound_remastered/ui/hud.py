@@ -29,6 +29,7 @@ from starbound_remastered.core.units import AU, distance as fmt_distance
 from starbound_remastered.gfx.camera import FrameView
 from starbound_remastered.sim import mining_sites
 from starbound_remastered.sim.missions import RESCUE_SECONDS
+from starbound_remastered.sim.scale import mass_label
 from starbound_remastered.sim.survival import STAR_HEAT_INSOLATION
 from starbound_remastered.sim.universe.starsystem import Station
 from starbound_remastered.ui.canvas import Canvas, pulse
@@ -325,6 +326,7 @@ class FlightHud:
             (reading.name.upper(), UI["title"], 20, "display"),
             (f"{reading.kind.capitalize()} · {p.type_label}", UI["highlight"], 16, "medium"),
             (f"{p.temperature_c:+d} °C    {p.gravity:.2f} g", UI["text"], 15, "body"),
+            (f"Radius {reading.radius / 1000:,.0f} km    {mass_label(reading.mass)}", UI["text"], 15, "body"),
         ]
         atm = p.atmosphere
         lines.append((f"Atmosphere: {atm.label}" + ("" if atm.kind in ("none", "dense") else f" ({atm.pressure:.2f} atm)"),

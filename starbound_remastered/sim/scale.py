@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import math
 
-from starbound_remastered.core.units import AU, G0, GM_SUN, SOLAR_RADIUS
+from starbound_remastered.core.units import AU, EARTH_MASS, G, G0, GM_SUN, SOLAR_RADIUS
 from starbound_remastered.sim.frames import CELL
 
 # The compressed game's geometry (what the generators' draws are measured in).
@@ -126,6 +126,25 @@ def moon_orbit(planet_radius_m: float, legacy_planet_radius: float, legacy_moon_
 def body_gm(surface_gravity_g: float, radius: float) -> float:
     """Gravitational parameter of a world from its surface gravity (in g) and radius (m)."""
     return max(0.0, surface_gravity_g) * G0 * radius * radius
+
+
+def body_mass(surface_gravity_g: float, radius: float) -> float:
+    """A world's mass in kg, from the same two numbers that give its pull: ``g R² / G``."""
+    return body_gm(surface_gravity_g, radius) / G
+
+
+def mass_label(kg: float) -> str:
+    """A world's mass in Earth masses, for panels: "0.82 Earth masses", "318 Earth masses", "0.0123 Earth masses"."""
+    earths = kg / EARTH_MASS
+    if earths >= 100:
+        text = f"{earths:,.0f}"
+    elif earths >= 10:
+        text = f"{earths:.1f}"
+    elif earths >= 0.1:
+        text = f"{earths:.2f}"
+    else:
+        text = f"{earths:.2g}"
+    return f"{text} Earth mass" + ("" if text == "1.00" else "es")
 
 
 def poi_radius(kind: str, legacy_radius: float, legacy_range: tuple[int, int]) -> float:

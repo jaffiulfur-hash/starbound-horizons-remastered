@@ -202,7 +202,9 @@ def _world_body(bid: str, gbody, profile, radius: float, gm: float, kind: str, p
     albedo = 0.3 if profile.planet_type not in ("frozen", "oceanic") else 0.45
     v10 = -26.74 - 2.5 * math.log10(albedo * (radius / AU) ** 2)
     w_rate = -360.0 / (period / 86_400.0) if period else 0.0
-    facts = (("Type", profile.type_label), ("Surface gravity", f"{profile.gravity:.2f} g"),
+    from starbound_remastered.sim.scale import mass_label
+
+    facts = (("Type", profile.type_label), ("Mass", mass_label(gm / G)), ("Surface gravity", f"{profile.gravity:.2f} g"),
              ("Mean temperature", f"{profile.temperature_c} °C"), ("Atmosphere", profile.atmosphere.label))
     mat = "galaxy" if profile.planet_type != "gaseous" else "galaxy-gas"
     ringed = rings.design(gbody.seed, radius) if getattr(profile, "has_rings", False) else None

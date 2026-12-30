@@ -177,6 +177,13 @@ class WorldReading:
     radius: float
     seed: int
 
+    @property
+    def mass(self) -> float:
+        """The world's mass in kg (from its surface gravity and radius, as its pull on the ship is)."""
+        from starbound_remastered.sim.scale import body_mass
+
+        return body_mass(self.profile.gravity, self.radius)
+
 #: Where the ship starts when its home has no station: this many star radii from the star's centre.
 HOME_START_RADII = 40.0
 #: Where the ship starts relative to the home station.
