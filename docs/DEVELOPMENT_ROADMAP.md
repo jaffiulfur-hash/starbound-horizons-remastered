@@ -74,9 +74,11 @@ in the code; see `docs/ARCHITECTURE.md`.
   (`sim.sol.system.shadow_casters`).
 - **Also done:** night lights of outposts on solid worlds with a station in orbit, in both views (the lead
   developer's rule: lights only where there is a station to dock at).
-- **Missing:** real scattering in the galaxy view; a toxic kind and a
-  dwarf kind of their own (toxic is an atmosphere today, dwarfs exist only in Sol); mass in kilograms on
-  every world.
+- **Also done:** single scattering for atmospheres in the galaxy view (`shaders.ATMO_FS`), and every
+  world's mass (`WorldReading.mass`, shown with the radius in the scan panel).
+- **Missing:** a toxic kind and a dwarf kind of their own (toxic is an atmosphere today, dwarfs exist only
+  in Sol). **This needs a decision first:** adding kinds to the generator changes which worlds existing
+  seeds and saves contain.
 - **Do:** in that order. Lunar Frontier content is not to be changed.
 
 ### FE-005 Stellar graphics

@@ -15,6 +15,10 @@ All notable changes to Starbound Horizons Remastered. Released versions match `d
 - `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT_ROADMAP.md` and `docs/KNOWN_ISSUES.md`.
 
 ### Changed
+- **Real air on worlds in the galaxy.** Atmospheres scatter the star's light instead of drawing an even rim: a bright
+  limb on the day side, a dark one at night, a thin lit crescent when the star is behind the world, and sunsets in the
+  air's complementary colour.
+- **The scan panel shows a world's radius and mass.**
 - **Ringed gas giants cast shadows.** In the galaxy the planet's shadow falls across its rings and the rings' shadow
   across the planet, and rings seen from their unlit side are dimmer.
 - **Eclipses on every world.** In six-axis flight a planet's shadow now falls on its moons, a moon's on its planet and

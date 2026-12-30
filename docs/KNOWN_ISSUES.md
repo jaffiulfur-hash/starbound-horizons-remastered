@@ -35,8 +35,8 @@ Roadmap numbers (`FE-…`) refer to `docs/DEVELOPMENT_ROADMAP.md`.
   driver (llvmpipe) works but is slow.
 - **Galaxies beyond the first are unreachable** in single player, although the generator can build them.
 - **No combat or NPC ships in six-axis flight.**
-- **In the galaxy view** atmospheres are a rim shell (no scattering), and only one star lights a body in a
-  binary. Moons and planets do not shadow each other there.
+- **In the galaxy view** the air adds light but does not dim the ground under it (single scattering, eight
+  samples a ray, drawn additively), and only one star lights a body in a binary. Moons and planets do not shadow each other there.
 - **Rings are drawn as one transparent sheet,** so the part passing in front of a bright planet is faint.
 - **Eclipse shadows on distant bodies were not checked by eye.** The choice of which bodies shade which is
   tested, and the shader that draws the shadow is the one the Earth and Moon already used, but at real

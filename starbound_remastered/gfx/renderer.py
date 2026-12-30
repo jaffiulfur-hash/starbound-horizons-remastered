@@ -1133,8 +1133,9 @@ class Renderer:
         self.draw_calls += 1
         self.triangles += self.sphere.count // 3
         if params["atmo_strength"] > 0:
-            atmo_model = mathx.model(*p, size=radius * 1.045)
+            atmo_model = mathx.model(*p, size=radius * shaders.ATMO_SHELL)
             color, density = params["atmo"], params["atmo_strength"]
+            light, light_color = self._light
 
             def draw_atmo() -> None:
                 ctx = self.ctx
@@ -1145,6 +1146,11 @@ class Renderer:
                 set_uniform(a, "u_spin", mat3_bytes(mathx.IDENTITY))
                 set_uniform(a, "u_atmo", color)
                 set_uniform(a, "u_density", density)
+                set_uniform(a, "u_centre", p)
+                set_uniform(a, "u_planet_radius", radius)
+                # The light the planet was drawn in: this runs after the frame's last ``set_light``.
+                set_uniform(a, "u_light_dir", light)
+                set_uniform(a, "u_light_color", light_color)
                 self.sphere.render("atmo")
                 ctx.disable(moderngl.CULL_FACE)
                 self.draw_calls += 1

@@ -678,25 +678,71 @@ float ring_light(vec3 p, vec3 l) {
 """
 
 # Atmosphere shell: drawn additively on a slightly larger sphere, back faces culled.
+# The air of a world in the galaxy view: single scattering through a thin shell, marched along the view ray.
+# Each sample is lit by the star through the air above it (or not at all in the planet's shadow) and dimmed
+# on the way to the eye, so the limb is bright, the terminator reddens to the air's complementary colour, and
+# the night side is dark. The air's colour (``u_atmo``) is what it scatters most. Lengths are in planet radii.
+ATMO_SHELL = 1.045   # the shell's radius: where the air ends, as drawn (the mesh is this size)
+ATMO_SAMPLES = 8
 ATMO_FS = """
 #version 330 core
 uniform vec3 u_light_dir;
+uniform vec3 u_light_color;
 uniform vec3 u_eye;
 uniform vec3 u_atmo;
 uniform float u_density;
+uniform vec3 u_centre;
+uniform float u_planet_radius;
 in vec3 v_pos;
-in vec3 v_normal;
-in vec3 v_dir;
 out vec4 f_color;
-void main() {
-    vec3 n = normalize(v_normal);
-    vec3 v = normalize(u_eye - v_pos);
-    float ndv = max(dot(n, v), 0.0);
-    float lit = smoothstep(-0.35, 0.5, dot(n, normalize(u_light_dir)));
-    float glow = pow(1.0 - ndv, 4.0) * smoothstep(0.0, 0.18, ndv);
-    f_color = vec4(u_atmo * glow * lit * u_density * 2.2, 1.0);
+const float SHELL = __SHELL__;
+const float H = (SHELL - 1.0) * 0.22;   // scale height
+const int N = __SAMPLES__;
+// Air mass towards the star for a sample whose zenith angle has cosine mu (Kasten and Young's fit, which
+// stays finite at the horizon where 1/mu does not: 38 there). Past the horizon, where the fit ends, the light
+// comes through ever deeper air: twilight fades within a few degrees.
+float air_mass(float mu) {
+    if (mu < 0.0) return 38.0 * (1.0 - 60.0 * mu);
+    float deg = degrees(acos(min(mu, 1.0)));
+    return 1.0 / (mu + 0.50572 * pow(96.07995 - deg, -1.6364));
 }
-"""
+void main() {
+    vec3 o = (u_eye - u_centre) / u_planet_radius;
+    vec3 d = normalize(v_pos - u_eye);
+    vec3 l = normalize(u_light_dir);
+    // The stretch of the ray inside the shell, cut short where it meets the ground.
+    float b = dot(o, d), c = dot(o, o);
+    float shell = b * b - c + SHELL * SHELL;
+    if (shell <= 0.0) discard;
+    float t0 = max(-b - sqrt(shell), 0.0), t1 = -b + sqrt(shell);
+    float ground = b * b - c + 1.0;
+    if (ground > 0.0 && -b - sqrt(ground) > 0.0) t1 = -b - sqrt(ground);
+    if (t1 <= t0) discard;
+    // What the air scatters, per planet radius at the ground: its colour, with a vertical optical depth of
+    // 0.2 x density in its strongest channel.
+    vec3 sigma = u_atmo / max(max(u_atmo.r, u_atmo.g), max(u_atmo.b, 1e-4)) * (0.2 * u_density / H);
+    float mu = dot(d, l);
+    float rayleigh = 0.0596831 * (1.0 + mu * mu);
+    float mie = 0.0795775 * 0.4375 / pow(1.5776 - 1.52 * mu, 1.5);   // Henyey-Greenstein, g = 0.76
+    float ds = (t1 - t0) / float(N);
+    vec3 sum = vec3(0.0);
+    float tau_view = 0.0;
+    for (int i = 0; i < N; i++) {
+        vec3 p = o + d * (t0 + (float(i) + 0.5) * ds);
+        float r = length(p);
+        float dens = exp(-max(r - 1.0, 0.0) / H);
+        tau_view += dens * ds * 0.5;
+        // In the planet's shadow? (The way to the star passes within one radius of the centre.)
+        float pl = dot(p, l);
+        float lit = pl >= 0.0 ? 1.0 : smoothstep(0.985, 1.02, sqrt(max(r * r - pl * pl, 0.0)));
+        float tau_sun = dens * H * air_mass(pl / r);
+        sum += dens * lit * exp(-sigma * (tau_view + tau_sun)) * ds;
+        tau_view += dens * ds * 0.5;
+    }
+    vec3 col = sum * (sigma * rayleigh + vec3(0.04 * u_density / H) * mie) * u_light_color * 4.0;
+    f_color = vec4(col, 1.0);
+}
+""".replace("__SHELL__", str(ATMO_SHELL)).replace("__SAMPLES__", str(ATMO_SAMPLES))
 
 # Stars: ``gfx.starfx`` (photosphere, halo and particles).
 
