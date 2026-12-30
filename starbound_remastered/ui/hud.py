@@ -588,6 +588,20 @@ class FlightHud:
                 if enemy.max_shield > 0:
                     c.bar(bar.move(0, -c.px(6)), enemy.shield / enemy.max_shield, UI["shield"])
             c.text(enemy.cls.name, (s[0], rect.bottom + c.px(4)), 13, color, "medium", align="center", shadow=True)
+        # The traffic at stations: who it is and what it is doing.
+        for craft in world.traffic.ships:
+            pos = craft.prev_pos.lerp(craft.pos, alpha)
+            s = view.project_world(pos.x, pos.y)
+            if s is None or not (0 <= s[0] <= c.width and 0 <= s[1] <= c.height):
+                continue
+            cls = craft.call.cls
+            rad = max(c.px(16), cls.radius * view.pixels_per_unit(view.rel(pos.x, pos.y)) * 1.4)
+            rect = pygame.Rect(round(s[0] - rad), round(s[1] - rad), round(rad * 2), round(rad * 2))
+            c.brackets(rect, UI["text_dim"], 8, 1)
+            c.text(f"{cls.name} {craft.call.name}", (s[0], rect.bottom + c.px(4)), 13, UI["text"], "medium",
+                   align="center", shadow=True)
+            c.text(craft.status.capitalize(), (s[0], rect.bottom + c.px(21)), 13, UI["text_dim"], "condensed",
+                   align="center", shadow=True)
         # Rescue wrecks.
         for mission in world.missions.active:
             if mission.kind != "rescue" or mission.target_pos is None or mission.progress >= RESCUE_SECONDS:

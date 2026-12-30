@@ -76,6 +76,8 @@ Multiplayer uses the galaxy plane and the older top-down landing zones (`scenes/
   (`sim/world.py`, primitives in `sim/physics.py`). The broad phase is a linear scan of nearby sectors with
   bounding-box and orbital-band rejection; there is no spatial index, and the object counts have not needed one.
 - **Hostiles:** pushed out of rocks only (`sim/combat.py`).
+- **Traffic** (`sim/traffic.py`): none, except that the player's bolts stop at its ships. Its ships are placed
+  from the clock, not simulated.
 - **Six-axis ground:** spring-damper contacts on the landing gear and hull (`sim/sol/landing.py`).
 - **Six-axis rocks:** a numpy overlap test over at most 260 rocks at the end of each substep (not swept).
 

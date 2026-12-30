@@ -5,6 +5,11 @@ All notable changes to Starbound Horizons Remastered. Released versions match `d
 ## Unreleased
 
 ### Added
+- **Traffic at stations.** Freighters, shuttles, survey ships and ore haulers call at every station: they drop out
+  of cruise, brake in to a berth, load and unload, and burn away again, each named and labelled with what it is doing.
+  Freighters and haulers change the stock of the station's market as they come and go. Firing on one costs standing
+  with whoever owns the space, and the ship leaves at once. Traffic follows from the galaxy's seed and the clock, so
+  saves are unchanged.
 - **Ambience and interface volume** in Settings → Audio, beside master, music and effects. Ambience is the ship's
   interior, life support, wind and the suit; interface is menu and trading sounds. Your current effects volume is
   carried over to both.

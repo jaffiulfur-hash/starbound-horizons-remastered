@@ -33,6 +33,11 @@ Roadmap numbers (`FE-…`) refer to `docs/DEVELOPMENT_ROADMAP.md`.
 
 - **No software renderer.** OpenGL 3.3 is required; without it the game explains and exits. A CPU OpenGL
   driver (llvmpipe) works but is slow.
+- **Traffic** (`sim/traffic.py`) is seen at stations in the galaxy view only: not in six-axis flight, not on
+  the maps, and not between stations. Its ships fly fixed paths: the player's ship passes through them, they
+  cannot be destroyed or hailed, and raiders ignore them. A ship that was fired on and ran is back on its
+  timetable after a load. Goods move only at markets the player has opened, and only while the player is
+  near the station.
 - **Galaxies beyond the first are unreachable** in single player, although the generator can build them.
 - **No combat or NPC ships in six-axis flight.**
 - **In the galaxy view** the air adds light but does not dim the ground under it (single scattering, eight

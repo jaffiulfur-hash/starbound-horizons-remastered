@@ -106,6 +106,7 @@ from starbound_remastered.sim.upgrades import (
     ShipUpgrades,
     WeaponFired,
 )
+from starbound_remastered.sim.traffic import Traffic
 from starbound_remastered.sim.station import DOCK_RANGE, DOCK_SPEED, STARTING_CREDITS, UNDOCK_OFFSET
 from starbound_remastered.sim.equipment import STARTING_SPARES, install, uninstall
 from starbound_remastered.sim.survival import (
@@ -420,6 +421,9 @@ class SpaceWorld:
         self.universe = Universe(self.seed)
         self.economy = Economy(self.seed)
         self.combat = Combat(self.seed)
+        self.traffic = Traffic(self.seed)
+        self.traffic_events: list = []
+        self.traffic_hits: list = []  # ships of the traffic struck by the player's bolts this step
         self.galaxy = self.universe.galaxy(self.galaxy_index)
         self.streamer = SectorStreamer(self._build_sector)
         if self.home is None:
@@ -737,6 +741,8 @@ class SpaceWorld:
         combat_events, hits = self.combat.step(self, dt, controls.evade, turning)
         self.combat_events = self.weapon_hits + combat_events
         self.weapon_hits = []
+        self.traffic_events = self.traffic_hits + self.traffic.step(self, dt)
+        self.traffic_hits = []
         self.steps += 1
         destroyed = [e.enemy_id for e in self.combat_events if isinstance(e, EnemyDestroyed)]
         self._story_kills += destroyed
@@ -1988,6 +1994,10 @@ class SpaceWorld:
                 enemy, distance = enemy_hit
                 self.weapon_hits += self.combat.damage_enemy(self, enemy, bolt.damage,
                                                              bolt.pos + direction * distance)
+                continue
+            bystander = self.traffic.hit_on_ray(bolt.pos, direction, length, BOLT_RADIUS)
+            if bystander is not None and (target is None or bystander[1] < target.distance):
+                self.traffic_hits.append(self.traffic.shot(self, bystander[0], bolt.pos + direction * bystander[1]))
                 continue
             if target is None:
                 bolt.pos += step

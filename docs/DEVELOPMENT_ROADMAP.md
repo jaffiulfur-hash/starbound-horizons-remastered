@@ -21,7 +21,8 @@ in the code; see `docs/ARCHITECTURE.md`.
 2. **FE-004, FE-005, FE-003:** the visible gaps between the galaxy view and six-axis flight: rings that
    vanish on approach, ring and planet shadows, eclipses for every body, draw order of rocks.
 3. **FE-012, FE-011:** traffic. Civilian, trader and explorer ships are the largest missing piece of the
-   world; today every ship you meet is a raider, a gunship or a patrol.
+   world. Traffic at stations is in (`sim/traffic.py`); ships that fly between systems, and that can be met
+   in open space, are not.
 4. **FE-007:** power distribution and a docking approach, which give the existing gauges decisions.
 5. **FE-010:** points of interest you can do something with (salvage, scanning, anomalies).
 6. **FE-015:** the HUD text cost, measured as the largest CPU item.
@@ -137,16 +138,20 @@ in the code; see `docs/ARCHITECTURE.md`.
 
 - **Exists:** per-station stock, regional price factors, drift, shortages and gluts, price impact of your
   own trades, three lasers, automated rigs, depots, equipment and upgrades to buy.
-- **Missing:** mining contracts as their own kind (they are supply orders); traders who move goods.
-- **Do:** with FE-012.
+- **Also exists:** freighters and ore haulers that deliver to and load from a station's market while the
+  player is there (`sim/traffic.py`).
+- **Missing:** mining contracts as their own kind (they are supply orders).
 
 ### FE-012 Missions and NPC systems
 
 - **Exists:** six mission kinds, a voiced story, eight side-quest kinds, Lunar Frontier contracts,
   civilisations with reputation that spreads; three hostile ship classes with cruise, approach, attack and
   flee behaviour.
-- **Missing:** civilian, trader and explorer ships; deadlines and failure; markers for distant targets
-  (defect 3).
+- **Also exists:** traffic at stations (`sim/traffic.py`): freighters, shuttles, survey ships and ore
+  haulers on timetables that follow from the seed and the clock, moving goods at markets the player has
+  opened.
+- **Missing:** ships met away from stations (convoys, explorers at worlds); traffic in six-axis flight;
+  hailing, escorting or robbing a ship; deadlines and failure; markers for distant targets (defect 3).
 - **Do:** fix the markers; then traffic between stations, generated from the seed and the clock so it needs
   no save data; then optional deadlines on new contracts only.
 

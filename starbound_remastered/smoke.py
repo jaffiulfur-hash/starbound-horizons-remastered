@@ -686,6 +686,37 @@ def stage_depot(app) -> int:  # type: ignore[no-untyped-def]
     return 60
 
 
+def stage_traffic(app) -> int:
+    """Beside a ship of the traffic at its berth at the home station (``sim.traffic``), labelled on the HUD."""
+    import math
+
+    from starbound_remastered.sim import traffic
+
+    scene = _flight(app)
+    world = scene.world
+    world.story.enabled = False  # its opening cutscene would stop the clock
+    station = world.home_station
+    contents = world.system_contents(world.home)
+    others = tuple(s.name for s in contents.stations if s is not station)
+    # The first moment a ship has a minute at its berth ahead of it.
+    t, call = world.elapsed, None
+    while call is None:
+        call = next((c for c in traffic.calls_at(world.seed, station, t, others) if c.parked <= t < c.leave - 60), None)
+        t += 0.0 if call else 5.0
+    world.elapsed = t
+    centre = station.position(world.home_pos, world.elapsed)
+    out = call.spot.normalize().rotate(25)
+    world.ship.pos.update(centre + call.spot + out * 70.0)
+    world.ship.prev_pos.update(world.ship.pos)
+    world.ship.vel.update(station.velocity(world.elapsed))
+    world.ship.angle = world.ship.prev_angle = math.atan2(-out.y, -out.x)
+    world.streamer.set_focus(world.current_sector)
+    world.refresh_frame()
+    scene.snap_camera()
+    scene.camera.zoom_by(4.0)
+    return 60
+
+
 def stage_depot_station(app) -> int:  # type: ignore[no-untyped-def]
     """Docked at a Vanecroft depot, on its rigs tab (with one rig at work)."""
     from pygame.math import Vector2
@@ -1311,7 +1342,7 @@ STAGES: dict[str, Callable[[Any], int]] = {
     "settings": stage_settings, "credits": stage_credits, "cutscene": stage_cutscene,
     "cutscene_card": stage_cutscene_card, "transmission": stage_transmission, "side_cinematic": stage_side_cinematic,
     "side_card": stage_side_card, "hulls": stage_hulls, "sun": stage_sun, "scanner": stage_scanner,
-    "cruise": stage_cruise, "deep_space": stage_deep_space, "sol_field": stage_sol_field, "sol_depot": stage_sol_depot, "depot": stage_depot,
+    "cruise": stage_cruise, "deep_space": stage_deep_space, "sol_field": stage_sol_field, "sol_depot": stage_sol_depot, "depot": stage_depot, "traffic": stage_traffic,
     "depot_station": stage_depot_station, "navmap_belt": stage_navmap_belt, "sol_vesta": stage_sol_vesta, "hail": stage_hail, "side_station": stage_side_station,
     "sol_arrival": stage_sol_arrival, "sol_earth": stage_sol_earth, "sol_earth_disc": stage_sol_earth_disc, "sol_moon": stage_sol_moon,
     "sol_moon_disc": stage_sol_moon_disc, "sol_moon_approach": stage_sol_moon_approach,

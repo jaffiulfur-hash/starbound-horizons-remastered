@@ -20,6 +20,7 @@ from starbound_remastered.core.scene import Scene
 from starbound_remastered.gfx.camera import HoverCamera
 from starbound_remastered.sim import mining_sites
 from starbound_remastered.sim.autopilot import Autopilot
+from starbound_remastered.sim.traffic import CivilianShot
 from starbound_remastered.sim.combat import (
     EncounterStarted,
     EnemyDestroyed,
@@ -910,6 +911,14 @@ class FlightScene(Scene):
 
     def _combat_effects(self) -> None:
         world = self.world
+        for event in world.traffic_events:
+            if isinstance(event, CivilianShot):
+                self.sfx("shield_hit", self._distance_volume(event.pos), event.pos)
+                if event.changes:  # the first hit on this ship
+                    self.sfx("warning")
+                    civ = world.civs.by_id[event.civ_id]
+                    self.notify(f"YOU FIRED ON THE {event.class_name.upper()} {event.ship.upper()} - STANDING LOST WITH "
+                                f"THE {civ.species.upper()}", UI["danger"])
         for event in world.combat_events:
             match event:
                 case EncounterStarted(names=names, hostile=hostile):
