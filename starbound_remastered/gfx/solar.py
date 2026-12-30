@@ -40,6 +40,7 @@ from starbound_remastered.gfx.renderer import NOISE3D_UNIT, Renderer, set_unifor
 from starbound_remastered.gfx.solmaps import WORLDS, SolAtlas
 from starbound_remastered.sim import astro, sky, stellar
 from starbound_remastered.sim.sol import ephemeris, geography
+from starbound_remastered.sim.sol.system import shadow_casters
 from starbound_remastered.sim.sol.bodies import BY_ID, Body
 from starbound_remastered.sim.sol.flight import Quat, qrotate
 from starbound_remastered.ui.theme import linear
@@ -78,8 +79,6 @@ CLOUD_TOPS = {"venus": 70_000.0}
 
 #: The giants' blue scattering above their clouds as the eye sees it: their own haze hides most of it.
 LIMB_HAZE = {"gas giant": 0.25, "ice giant": 0.35, "venus": 0.3}
-#: Shadows each body can receive from others (the main eclipse pairs and the giants' rings' planets).
-OCCLUDERS = {"earth": ("moon",), "moon": ("earth",)}
 
 
 def _r(v) -> tuple[float, float, float]:  # type: ignore[no-untyped-def]
@@ -565,9 +564,8 @@ class SolView:
             uniforms.update({"u_gmap": GALAXY_UNITS[0], "u_ggrad": GALAXY_UNITS[1], "u_gcloud": GALAXY_UNITS[2]})
         occ = array("f")
         count = 0
-        for other in OCCLUDERS.get(b.id, ()):
-            if other not in places:
-                continue
+        # Eclipses: every body of its family whose shadow touches this one now (``sim.sol.system``).
+        for other in shadow_casters(b.id, places, star_pos, star_radius, solshaders.MAX_OCCLUDERS):
             op = places[other][0]
             orel = (op[0] - pos[0], op[1] - pos[1], op[2] - pos[2])
             occ.extend((*(_dot(axes[i], orel) for i in range(3)), BY_ID[other].radius))
