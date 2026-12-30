@@ -515,7 +515,7 @@ class SolView:
             "u_tint": TINTS.get(b.id, (1.0, 1.0, 1.0)), "u_time": float(t % 1.0e6),
             "u_px": view.size[1] * 0.5 / tan,
             "u_opacity": _smooth(DISC_FADE[0], DISC_FADE[1], d.radius_px), "u_surface_offset": surface_offset,
-            "u_city": CITY_LIGHTS * self.exposure, "u_maps": 0,
+            "u_city": CITY_LIGHTS * self.exposure, "u_maps": 0, "u_glights": 0.0,
             "u_polar_light": AURORA.get(b.id, 0.0) * self.exposure ** 0.5,
             "u_flash": LIGHTNING.get(b.id, 0.0) * self.exposure ** 0.5,
         }
@@ -606,7 +606,9 @@ class SolView:
         (maps.clouds or self._blank).use(GALAXY_UNITS[2])
         return {"u_material": 7, "u_gmap": GALAXY_UNITS[0], "u_ggrad": GALAXY_UNITS[1], "u_gcloud": GALAXY_UNITS[2],
                 "u_gsize": float(maps.size), "u_gclouds": 1 if maps.clouds is not None else 0,
-                "u_glava": 0.03 * E_1AU * self.exposure, "u_albedo": 1.0, "u_tint": (1.0, 1.0, 1.0)}
+                "u_glava": 0.03 * E_1AU * self.exposure, "u_albedo": 1.0, "u_tint": (1.0, 1.0, 1.0),
+                "u_glights": CITY_LIGHTS * self.exposure if mover.lights else 0.0,  # type: ignore[union-attr]
+                "u_glights_seed": float(mover.seed % 1000)}  # type: ignore[union-attr]
 
     def _scissor(self, view: FrameView, d: BodyDraw) -> tuple[int, int, int, int] | None:
         """The screen rectangle a body (with its air and rings) can cover, or None when off screen."""

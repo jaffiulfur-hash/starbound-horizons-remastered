@@ -717,6 +717,7 @@ class NavMapScene(Scene):
         light_col = linear(lerp_color(PALETTE[star.info.color], PALETTE["white"], 0.6), 3.2)
         selected = self.system_bodies()[self.body_index][1]
         origin = mathx.translate(0.0, 0.0, 0.0)
+        settled = contents.outpost_worlds()
         for planet in contents.planets:
             mine = planet is selected or any(m is selected for m in planet.moons)
             r.ring(origin, planet.orbit.radius * k, world_size(view, (planet.orbit.radius * k, 0, 0), 2.0) * 0.5,
@@ -751,7 +752,7 @@ class NavMapScene(Scene):
                 profile = body.profile
                 if profile is not None:
                     r.planet(profile, body.seed, vis, p, rotation_angle(body, self.world.elapsed),
-                             0.25 + (body.seed % 5) * 0.06)
+                             0.25 + (body.seed % 5) * 0.06, lights=body.id in settled)
                 else:
                     r.glow(p, vis * 2.0, linear("silver"), 1.5)
             if body is selected:

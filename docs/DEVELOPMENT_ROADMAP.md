@@ -70,7 +70,11 @@ in the code; see `docs/ARCHITECTURE.md`.
 - **Done on this branch:** procedural ringed giants keep their rings in six-axis flight; in the galaxy view
   the planet shades its rings and the rings shade the planet; rings lie in the equator in both views
   (`sim/planet/rings.py`).
-- **Missing:** real scattering in the galaxy view; eclipses beyond Earth and Moon; night-side lights on inhabited worlds; a toxic kind and a
+- **Also done:** eclipse shadows between any planet and its moons in six-axis flight
+  (`sim.sol.system.shadow_casters`).
+- **Also done:** night lights of outposts on solid worlds with a station in orbit, in both views (the lead
+  developer's rule: lights only where there is a station to dock at).
+- **Missing:** real scattering in the galaxy view; a toxic kind and a
   dwarf kind of their own (toxic is an atmosphere today, dwarfs exist only in Sol); mass in kilograms on
   every world.
 - **Do:** in that order. Lunar Frontier content is not to be changed.

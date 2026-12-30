@@ -38,9 +38,15 @@ Roadmap numbers (`FE-…`) refer to `docs/DEVELOPMENT_ROADMAP.md`.
 - **In the galaxy view** atmospheres are a rim shell (no scattering), and only one star lights a body in a
   binary. Moons and planets do not shadow each other there.
 - **Rings are drawn as one transparent sheet,** so the part passing in front of a bright planet is faint.
-- **Eclipses** are computed for the Earth and Moon only.
+- **Eclipse shadows on distant bodies were not checked by eye.** The choice of which bodies shade which is
+  tested, and the shader that draws the shadow is the one the Earth and Moon already used, but at real
+  scale a moon's shadow on its planet is too small to stage for a screenshot.
+- **In a total eclipse the picture brightens instead of darkening:** eye adaptation lifts the exposure until
+  the ground is white (observed from 300 km over a moon in its giant's shadow). Older than this branch.
 - **Ship, station and rock shadows need the optional Vulkan ray tracer**, which is off by default.
-- **City lights** exist on Earth only.
+- **Outposts' lights are seen from space only:** close to the ground (below about 300 km, where terrain replaces
+  the planet's disc) there are no lights and nothing built at their sites. They mark worlds with a station in
+  orbit; moons and worlds without a station stay dark.
 - **Missions cannot fail or expire;** abandoning one deletes it.
 - **Docking has no alignment step:** within 150 m and under 80 m/s, a key press docks.
 - **Sound and the network keep running** while the developer tools pause the simulation.

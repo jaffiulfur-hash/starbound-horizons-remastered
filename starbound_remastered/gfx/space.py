@@ -217,6 +217,7 @@ class SpaceView:
                     if rock.id in rigged:
                         r.set_light(*self._light_at(lights, pos.x, pos.y))
                         self._rig(r, p, rock.radius, rock.seed, time)
+            settled = contents.outpost_worlds()
             for body in contents.solid_bodies():
                 pos = body.position(star_pos, sim_t)
                 p = rel(pos.x, pos.y)
@@ -234,7 +235,8 @@ class SpaceView:
                 profile = getattr(body, "profile", None)
                 if profile is not None:
                     # A real day: hours for planets, a month for tidally locked moons (sim time, so it pauses).
-                    r.planet(profile, body.seed, radius, p, rotation_angle(body, sim_t), 0.25 + (body.seed % 5) * 0.06)
+                    r.planet(profile, body.seed, radius, p, rotation_angle(body, sim_t), 0.25 + (body.seed % 5) * 0.06,
+                             lights=body.id in settled)
             # (The old map drew faint orbit lines near the ship. At real scale an orbit is hundreds of millions
             # of kilometres round and passes the ship as a straight line no wider than a float's error out
             # there, so orbits are shown on the system map instead.)

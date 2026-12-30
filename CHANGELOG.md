@@ -10,11 +10,15 @@ All notable changes to Starbound Horizons Remastered. Released versions match `d
   carried over to both.
 - **Developer tools** behind `--dev` (or `SBH_DEV=1`): a frame-time graph and memory figures in the F3 overlay,
   simulation pause (F6) and single step (F7).
+- **Outposts' lights at night.** A world with solid ground and a station in orbit shows a few clusters of warm light on
+  its night side: in the galaxy, on the system map and in six-axis flight.
 - `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT_ROADMAP.md` and `docs/KNOWN_ISSUES.md`.
 
 ### Changed
 - **Ringed gas giants cast shadows.** In the galaxy the planet's shadow falls across its rings and the rings' shadow
   across the planet, and rings seen from their unlit side are dimmer.
+- **Eclipses on every world.** In six-axis flight a planet's shadow now falls on its moons, a moon's on its planet and
+  on its sister moons, in any star system. Only the Earth and the Moon did this before.
 - Rings now lie in their planet's equator, parallel to its cloud bands (they were tilted on their own).
 
 ### Fixed

@@ -25,7 +25,7 @@ a Lommel-Seeliger and Lambert mix (the Moon's flat full disc), Earth's ocean a G
 Fresnel. Craters are cellular: bowl, rim and ejecta change the normal and the albedo.
 """
 
-from starbound_remastered.gfx.shaders import NOISE_TEX
+from starbound_remastered.gfx.shaders import NOISE_TEX, OUTPOST_LIGHTS
 
 MAX_FEATURES = 26
 MAX_OCCLUDERS = 4
@@ -102,6 +102,8 @@ uniform sampler2D u_gcloud;
 uniform float u_gsize;
 uniform int u_gclouds;
 uniform float u_glava;         // lava's radiance (after exposure)
+uniform float u_glights;       // a galaxy world's outposts at night: their radiance (0: none)
+uniform float u_glights_seed;
 
 // Shadows cast on this body by others: xyz centre relative to this body's centre (body-fixed, m), w radius
 uniform int u_occluders;
@@ -432,14 +434,19 @@ void main() {
                 float F = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
                 radiance += sunlight * D * F * cos_i / (4.0 * cos_e + 1e-3) * (0.3 - rgh) / 0.3;
             }
+            float gcover = 0.0;
             if (u_gclouds == 1) {
                 float w = u_time * 1.5e-5;
                 vec3 dc = vec3(md.x * cos(w) + md.z * sin(w), md.y, -md.x * sin(w) + md.z * cos(w));
                 float cl = textureLod(u_gcloud, octa_encode(dc), max(lod - 1.0, 0.0)).r;
+                gcover = cl;
                 radiance = mix(radiance, vec3(0.78, 0.8, 0.82) * sunlight * max(cos_i, 0.0) / PI, cl * 0.88);
                 alb = mix(alb, vec3(0.78, 0.8, 0.82), cl * 0.88);
             }
             radiance += vec3(4.0, 1.1, 0.25) * Gm.a * u_glava;
+            if (u_glights > 0.0)
+                radiance += vec3(1.0, 0.72, 0.42) * u_glights * smoothstep(0.02, -0.12, cos_i) * step(0.3, rgh)
+                            * (1.0 - 0.75 * gcover) * outpost_lights(md, u_glights_seed);
             albedo = alb;
         } else if (u_material == 1) {
             // Earth: land map with fractal coasts, climates, ice, ocean glint, clouds and their shadows, lights.
@@ -627,7 +634,7 @@ void main() {
 def body_fs(atmo_steps: int = ATMO_STEPS) -> str:
     from starbound_remastered.gfx.bake import OCTA
 
-    return (BODY_FS.replace("__NOISE__", NOISE_TEX).replace("__OCTA__", OCTA)
+    return (BODY_FS.replace("__NOISE__", NOISE_TEX + OUTPOST_LIGHTS).replace("__OCTA__", OCTA)
             .replace("__MAX_FEATURES__", str(MAX_FEATURES))
             .replace("__MAX_OCCLUDERS__", str(MAX_OCCLUDERS))
             .replace("__ATMO_STEPS__", str(atmo_steps)))

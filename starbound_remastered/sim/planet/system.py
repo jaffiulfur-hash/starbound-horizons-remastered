@@ -142,6 +142,7 @@ class GalaxyBody:
     tilt: float
     seed: int
     fixed: tuple[float, float, float] | None = None  # a rogue planet: where it is (ecliptic, about the frame)
+    lights: bool = False  # outposts on the ground: night lights (``SystemContents.outpost_worlds``)
 
 
 @dataclass
@@ -235,6 +236,7 @@ def register_system(galaxy_system, contents) -> str:  # type: ignore[no-untyped-
     gsys.movers[star_id] = GalaxyBody(None, 0.0, 0)
     ids = [star_id]
     bodies = [star_body]
+    settled = contents.outpost_worlds()
     for planet in contents.planets:
         if planet.profile is None:
             continue
@@ -244,7 +246,7 @@ def register_system(galaxy_system, contents) -> str:  # type: ignore[no-untyped-
                          rotation_period(planet))
         bodies.append(pb)
         ids.append(pid)
-        gsys.movers[pid] = GalaxyBody(planet, tilt_of(planet.seed), planet.seed)
+        gsys.movers[pid] = GalaxyBody(planet, tilt_of(planet.seed), planet.seed, lights=planet.id in settled)
         for moon in planet.moons:
             if moon.profile is None:
                 continue

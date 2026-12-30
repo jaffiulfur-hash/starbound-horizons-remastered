@@ -50,6 +50,7 @@ DETAIL_UNITS = (2, 3)  # the texture pack's close-up layers: albedo + height, no
 GLOBE_UNITS = (16, 17)  # its planet layers (GL 3.3 guarantees 48 combined units; 16 per shader stage)
 
 
+OUTPOST_LIGHTS = 0.9  # radiance of a world's outposts at night in the galaxy view (the star's light is about 3)
 RING_OPACITY = 0.85  # of a procedural giant's densest ring, seen face on (drawn, and in the shadow it casts)
 QUALITY_DETAIL = {"low": 0.0, "medium": 0.4, "high": 0.75, "ultra": 1.0}  # fine shading detail by quality
 
@@ -1091,7 +1092,8 @@ class Renderer:
 
     # Worlds -------------------------------------------------------------------------------------------------
     def planet(self, profile: Any, seed: int, radius: float, p: tuple[float, float, float], spin: float = 0.0,
-               tilt: float = 0.3) -> None:
+               tilt: float = 0.3, lights: bool = False) -> None:
+        """A procedural world. ``lights``: it has outposts, whose lights show on its night side."""
         params = planet_params(profile, seed)
         if self.config.quality == "low" and params["clouds"] > 0:
             params = {**params, "clouds": params["clouds"] * 0.7}
@@ -1114,6 +1116,8 @@ class Renderer:
         set_uniform(prog, "u_map_size", float(maps.size))
         set_uniform(prog, "u_clouds", 1.0 if maps.clouds is not None else 0.0)
         set_uniform(prog, "u_flat", params["colors"][0])
+        set_uniform(prog, "u_lights", OUTPOST_LIGHTS if lights else 0.0)
+        set_uniform(prog, "u_lights_seed", float(seed % 1000))
         ringed = bool(getattr(profile, "has_rings", False))
         # Rings lie in the equator: the plane whose normal is the pole (``u_spin`` turns it to map +y).
         ring_model = mathx.mul(mathx.translate(*p), mathx.rotate_x(-tilt))

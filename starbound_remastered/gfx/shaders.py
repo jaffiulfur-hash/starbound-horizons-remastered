@@ -446,6 +446,40 @@ float ring_alpha(float t, float bands) {
 }
 """
 
+# Night lights of the outposts on a world with a station in orbit (``starsystem.outpost_worlds``): a few
+# clusters at places set by the world's seed, in map space (+y the pole), so they turn with the ground and
+# are the same in the galaxy view and in six-axis flight. Needs NOISE_TEX.
+OUTPOST_SITES = 5
+OUTPOST_LIGHTS = """
+// (Whole-number hashing: exact on every driver, where the usual fract(sin()) hash gives different places
+// depending on whether the compiler folds it. The seed is a whole number below 1000.)
+float outpost_hash(float seed, int i, uint salt) {
+    uint x = uint(seed) * 31u + uint(i) * 7919u + salt;
+    x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
+    return float(x & 0xffffffu) / 16777216.0;
+}
+vec3 outpost_site(float seed, int i) {
+    float a = outpost_hash(seed, i, 11u) * 6.2831853;
+    float y = outpost_hash(seed, i, 23u) * 1.4 - 0.7;  // away from the poles
+    float r = sqrt(1.0 - y * y);
+    return vec3(r * cos(a), y, r * sin(a));
+}
+float outpost_lights(vec3 d, float seed) {
+    float reach = 0.0;
+    for (int i = 0; i < __SITES__; i++) {
+        // A settlement a few degrees across, each a different size, densest at its centre.
+        float size = 0.5 + outpost_hash(seed, i, 37u);
+        float c = dot(d, outpost_site(seed, i));
+        reach = max(reach, smoothstep(1.0 - 0.0032 * size, 1.0, c));
+    }
+    if (reach <= 0.0) return 0.0;
+    // Lit blocks and the dark ground between them: nearly solid at the centre, scattered specks at the edge.
+    float n = vnoise(d * 300.0) * 0.6 + vnoise(d * 900.0) * 0.4;
+    float bar = 1.0 - 0.62 * sqrt(reach);
+    return smoothstep(bar, bar + 0.1, n) * (0.35 + 0.65 * reach);
+}
+""".replace("__SITES__", str(OUTPOST_SITES))
+
 PLANET_VS = """
 #version 330 core
 uniform mat4 u_vp;
@@ -467,7 +501,7 @@ void main() {
 
 PLANET_FS = """
 #version 330 core
-""" + NOISE_TEX + LIGHTING + OCTA + RING_PROFILE + """
+""" + NOISE_TEX + LIGHTING + OCTA + RING_PROFILE + OUTPOST_LIGHTS + """
 // Baked maps (gfx/planetmaps.py): sqrt(albedo) + roughness, relief gradient + lava glow, clouds.
 uniform sampler2D u_albedo_map;
 uniform sampler2D u_grad_map;
@@ -490,6 +524,8 @@ uniform vec3 u_ring_normal;
 uniform vec3 u_ring_centre;
 uniform float u_ring_opacity;
 uniform float u_ring_seed;
+uniform float u_lights;        // outposts' night lights: their radiance (0: an empty world)
+uniform float u_lights_seed;
 in vec3 v_pos;
 in vec3 v_normal;
 in vec3 v_dir;
@@ -526,12 +562,15 @@ float ring_light(vec3 p, vec3 l) {
     float rough = 0.85;
     vec3 n = n0;
     vec3 emissive = vec3(0.0);
+    float land = 1.0;   // 0 on open water (smooth in the map): nobody builds there
+    float cover = 0.0;  // cloud over this point
     if (u_map_size > 0.0) {
         vec2 uv = octa_encode(d);
         vec4 A = textureLod(u_albedo_map, uv, lod);
         vec4 G = textureLod(u_grad_map, uv, lod);
         albedo = A.rgb * A.rgb;
         rough = A.a;
+        land = step(0.3, rough);
         vec3 g = G.xyz * 2.0 - 1.0;
         if (u_hd > 0.5) {
             // The texture pack's globe-scale layer for this kind of world (orbit_*: 9 + kind), seen from
@@ -601,6 +640,7 @@ float ring_light(vec3 p, vec3 l) {
         if (u_clouds > 0.0) {
             vec3 dc = spin_y(d, u_time * 0.003);
             float c = textureLod(u_cloud_map, octa_encode(dc), lod - 1.0).r;
+            cover = c;
             // Cloud shadows: the cover a little way towards the sun.
             vec3 lp = u_spin * l;
             float cs = textureLod(u_cloud_map, octa_encode(normalize(dc + lp * 0.025)), lod).r;
@@ -620,6 +660,10 @@ float ring_light(vec3 p, vec3 l) {
     // Soft terminator and a little night-side scattering.
     float night = smoothstep(0.1, -0.25, ndl);
     col += u_atmo * 0.02 * night;
+    // Outposts under the station: warm lights after dark, dimmed by cloud.
+    if (u_lights > 0.0)
+        col += vec3(1.0, 0.72, 0.42) * u_lights * smoothstep(0.02, -0.12, ndl) * land * (1.0 - 0.75 * cover)
+               * outpost_lights(d, u_lights_seed);
     // The night side keeps a dim, cool silhouette from the light of the sky around it, never a hole.
     col += albedo * (u_sky_color * 0.45 + u_rim_color * 0.2) * night * u_paint;
     // Sunset band: where the light grazes through the air it reddens (stylised, gentle).
